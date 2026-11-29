@@ -50,6 +50,7 @@
 (require 'gascity-custom)
 (require 'gascity-timer)
 (require 'gascity-ui)
+(require 'gascity-cursor)
 (require 'gascity-event)
 (require 'gascity-error)
 (require 'gascity-remote)

@@ -40,6 +40,7 @@
 (require 'view)
 (require 'beads-pager)            ; pure pagination arithmetic (window size / count / slice)
 (require 'gascity-custom)
+(require 'gascity-cursor)             ; semantic point across repaints
 (require 'gascity-context)            ; pin-directory (view keyed to its city)
 (require 'gascity-error)
 (require 'gascity-domain)             ; typed row objects (rig/session/agent/convoy/mail/order)
@@ -615,7 +616,14 @@ the full data."
                          (car entry)
                          (gascity-tabulated--truncate-row (cadr entry)))))
                 (gascity-tabulated--page-slice)))
-  (tabulated-list-print t)
+  ;; `tabulated-list-print' restores point only when the row at point still
+  ;; exists, and otherwise falls back to `point-min'.  Capture the row's id,
+  ;; column and windows first; after the print, put point on that row — or on
+  ;; the nearest surviving row when it vanished — in every window showing the
+  ;; buffer.
+  (let ((cursor (gascity-cursor-capture #'tabulated-list-get-id)))
+    (tabulated-list-print t)
+    (gascity-cursor-restore cursor #'tabulated-list-get-id))
   (gascity-tabulated--insert-empty-message)
   (gascity-tabulated--update-mode-name))
 

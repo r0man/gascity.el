@@ -266,6 +266,38 @@ directory, whatever buffer is current when the callback fires (QA F5)."
       (should (gascity-inv--has "aaa/new"))
       (should (equal (gascity-section--line-id) id)))))
 
+(ert-deftest gascity-test-cockpit-refresh-lands-on-neighbour-when-row-vanishes ()
+  "Point lands on the next row, not `point-min', when its row is removed.
+The cockpit's agent rows come from `session list'; dropping the mayor's
+session removes the row under point and shifts the next agent up."
+  (gascity-inv--with-cockpit
+    (goto-char (point-min))
+    (re-search-forward "^  ○ mayor")
+    (beginning-of-line)
+    (let ((col (current-column))
+          (id (gascity-section--cursor-id)))
+      (should (equal id '(thing . "agent:mayor")))
+      (let ((orig (symbol-function 'gascity-cockpit-test--scenario-read)))
+        (cl-letf (((symbol-function 'gascity-cockpit-test--scenario-read)
+                   (lambda (args cb &rest rest)
+                     (if (equal args '("session" "list"))
+                         (let ((data (gascity-cockpit-test--json
+                                      "emacs-city.session-list.json")))
+                           (setf (alist-get 'sessions data)
+                                 (vconcat
+                                  (seq-remove
+                                   (lambda (s)
+                                     (equal (alist-get 'agent_name s) "mayor"))
+                                   (append (alist-get 'sessions data) nil))))
+                           (funcall cb data))
+                       (apply orig args cb rest)))))
+          (gascity-dashboard-refresh)))
+      (should-not (string-match-p "^  ○ mayor" (buffer-string)))
+      (should (> (point) (point-min)))
+      (should (equal (gascity-section--cursor-id)
+                     '(thing . "agent:gascity.el/core.control-dispatcher")))
+      (should (= (current-column) col)))))
+
 (ert-deftest gascity-test-cockpit-refresh-preserves-window-point-non-selected ()
   "A cockpit in a non-selected window keeps its window-point on its row."
   (gascity-inv--with-cockpit

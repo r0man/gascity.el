@@ -31,6 +31,7 @@
 (require 'vui)
 (require 'wid-edit)
 (require 'gascity-custom)
+(require 'gascity-cursor)        ; semantic point capture/restore across re-renders
 (require 'gascity-context)
 (require 'gascity-domain)        ; typed rig/agent objects + at-point generic
 (require 'gascity-remote)        ; host-local path localization (remote cities)
@@ -370,8 +371,7 @@ on its row, else on the section's first line."
   (let ((key (or (gascity-section--expand-key)
                  (user-error "No section with more rows here")))
         (root (and (boundp 'vui--root-instance) vui--root-instance))
-        (id (gascity-section--line-id))
-        (col (current-column)))
+        (cursor (gascity-cursor-capture #'gascity-section--cursor-id)))
     (unless (and root (or (< delta 0) (gascity-section--has-more-p key)))
       (user-error "No section with more rows here"))
     (let* ((state (vui-instance-state root))
@@ -386,8 +386,9 @@ on its row, else on the section's first line."
                              (assoc-delete-all key (copy-sequence extra))
                            (cons (cons key new) (assoc-delete-all key (copy-sequence extra))))))
         (vui-flush-sync)
-        (unless (and id (progn (gascity-section--restore-cursor-to-id id col)
-                               (equal (gascity-section--line-id) id)))
+        (gascity-cursor-restore cursor #'gascity-section--cursor-id)
+        (unless (and (plist-get cursor :id)
+                     (equal (gascity-section--cursor-id) (plist-get cursor :id)))
           (gascity-section--goto-section key))))))
 
 (defun gascity-section-more ()
@@ -440,10 +441,12 @@ buffer detaches it.  `W' toggles the stream."
 ;;      every tick.
 ;;
 ;; Layer semantic restoration on top of vui's widget-path pass with an `:around'
-;; advice on `vui--rerender-instance': before the re-render remember the
-;; SEMANTIC id of the row at point (its rig/agent/bead identity, stable across a
-;; reorder) and the windows showing the buffer; after, put point back on the row
-;; carrying that id and sync every one of those windows' `window-point' to it.
+;; advice on `vui--rerender-instance': before the re-render capture point with
+;; `gascity-cursor-capture' (the SEMANTIC id of the row at point — its
+;; rig/agent/bead identity, stable across a reorder — the column and the windows
+;; showing the buffer); after, `gascity-cursor-restore' puts point back on that
+;; row, or on its nearest surviving neighbour when the row vanished, and syncs
+;; every one of those windows' `window-point' to it.
 ;; The advice gates on `gascity-section-mode', so it is a no-op for every other
 ;; buffer — beads.el's own vui dashboards included, since `beads-section-mode' is
 ;; this mode's PARENT, not a child.  It is purely additive: vui's own pass still
@@ -468,8 +471,8 @@ specific first: a `gascity-agent' object (by name), a `gascity-bead' id, a
 `gascity-rig' name, then a `gascity-pool' template name.  Returns a cons of
 \(KIND . IDENTITY-STRING) — stable across a re-render even when rows are
 added, removed, or reordered, and comparable with `equal' — or nil on a line
-carrying no such identity (a blank line or a bare city/section header), which
-the caller leaves to vui's own restoration."
+carrying no such identity (a blank line or a bare city/section header), where
+`gascity-cursor' preserves the line index instead."
   (let ((agent (gascity-section--line-property 'gascity-agent))
         (bead (gascity-section--line-property 'gascity-bead))
         (rig (gascity-section--line-property 'gascity-rig))
@@ -483,19 +486,13 @@ the caller leaves to vui's own restoration."
      ((and (stringp rig) (not (string-empty-p rig))) (cons 'rig rig))
      ((and (stringp pool) (not (string-empty-p pool))) (cons 'pool pool)))))
 
-(defun gascity-section--restore-cursor-to-id (id col)
-  "Move point to the first line whose semantic id is ID, then to column COL.
-ID is a cons as returned by `gascity-section--line-id'.  Scans from
-`point-min'; when no line matches (the row vanished in the re-render) point is
-left at `point-min' — the same graceful degradation vui's widget-path restore
-gives when its path no longer resolves."
-  (goto-char (point-min))
-  (catch 'found
-    (while (not (eobp))
-      (when (equal (gascity-section--line-id) id)
-        (move-to-column col)
-        (throw 'found t))
-      (forward-line 1))))
+(defun gascity-section--cursor-id ()
+  "Return the cursor identity of the row at point, or nil on a header line.
+Like `gascity-section--line-id', except that a section header carries no
+row identity: a vanished row must land on a surviving row or on
+`point-min', never on the header that happens to remain on its line."
+  (unless (gascity-section--line-property 'gascity-section)
+    (gascity-section--line-id)))
 
 (defun gascity-section--around-rerender (orig instance)
   "Advice around `vui--rerender-instance' for semantic cursor restoration.
@@ -513,29 +510,17 @@ this is a pass-through, so vui's behaviour elsewhere is unchanged."
                             (derived-mode-p 'gascity-section-mode)))))
     (if (not in-section)
         (funcall orig instance)
-      (let ((id nil)
-            (col 0)
-            (windows (get-buffer-window-list buf nil t)))
-        (with-current-buffer buf
-          (let ((line-id (gascity-section--line-id)))
-            (when line-id
-              (setq id line-id
-                    col (current-column)))))
+      (let ((cursor (with-current-buffer buf
+                      (gascity-cursor-capture #'gascity-section--cursor-id))))
         (funcall orig instance)
         (with-current-buffer buf
           (gascity-section-stamp-things)
           (when gascity-section--folded
-            (gascity-section--apply-folds)))
-        (when id
-          (with-current-buffer buf
-            (gascity-section--restore-cursor-to-id id col)))
-        ;; `erase-buffer' reset every window-point to 1; propagate the restored
-        ;; buffer point to all windows that were showing the buffer so a
-        ;; non-selected window does not jump to the top.
-        (let ((pos (with-current-buffer buf (point))))
-          (dolist (win windows)
-            (when (window-live-p win)
-              (set-window-point win pos))))))))
+            (gascity-section--apply-folds))
+          ;; `erase-buffer' reset every window-point to 1; the restore puts
+          ;; point back on its semantic row (or its nearest neighbour) and
+          ;; propagates it to all windows that were showing the buffer.
+          (gascity-cursor-restore cursor #'gascity-section--cursor-id))))))
 
 ;; Install semantic cursor preservation for every gascity vui section buffer.
 ;; The advice gates itself on `gascity-section-mode', so it is a no-op for all
