@@ -1001,6 +1001,35 @@ of the ready beads (ga-o7vtw)."
     (should (string-match-p "hwg-new +gl-wisp-new gone +10m +New step" text))
     (should (string-match-p "hwg-rdy +P2 +Ready one" text))))
 
+(ert-deftest gascity-test-cockpit-work-convoys-pending-not-zero ()
+  "The Work summary never claims `0 convoys' before the convoy read lands.
+While the convoys load is pending (or failed) with no snapshot the count
+renders as the em-dash placeholder; a settled load shows the real open
+count (ga-i3hma)."
+  (let* ((beads '(((id . "ga-rdy") (status . "open") (priority . 2)
+                   (title . "Ready one"))))
+         (pending (gascity-cockpit-test--ctx :beads beads)))
+    ;; Override the helper's settled empty convoys load with a pending one.
+    (setf (plist-get (plist-get pending :loads) :convoys) (list :state 'pending))
+    (let ((header (car (gascity-dashboard--work-lines pending))))
+      (should (string-prefix-p "Work  1 ready" header))
+      (should (string-match-p "— convoys" header))
+      (should-not (string-match-p "0 convoys" header)))
+    ;; A failed read with no snapshot is not a zero claim either.
+    (setf (plist-get (plist-get pending :loads) :convoys)
+          (list :state 'error :error "boom"))
+    (let ((header (car (gascity-dashboard--work-lines pending))))
+      (should (string-match-p "— convoys" header))
+      (should-not (string-match-p "0 convoys" header)))
+    ;; Once a snapshot exists the real count (closed excluded) shows.
+    (let ((settled (gascity-cockpit-test--ctx
+                    :beads beads
+                    :convoys '(((id . "cv-1") (status . "open"))
+                               ((id . "cv-2") (status . "open"))
+                               ((id . "cv-3") (status . "closed"))))))
+      (should (string-match-p "2 convoys"
+                              (car (gascity-dashboard--work-lines settled)))))))
+
 (ert-deftest gascity-test-cockpit-needs-you-escalated ()
   "▲ bead: labelled gc:escalation (label-regex read) or hold:* (work read)."
   (let* ((esc '((id . "ec-e1") (status . "open") (title . "help")

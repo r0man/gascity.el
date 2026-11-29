@@ -2085,17 +2085,25 @@ row's reason).  The id starts in the ready rows' id column."
   "Return the Work section lines for CTX.
 In-progress work leads (oldest claim first, with assignee and age), then
 the ready beads by priority: the section counts in-progress work but
-used to list only ready rows (ga-o7vtw)."
+used to list only ready rows (ga-o7vtw).  The convoy count rides in the
+summary but is only claimed once the convoys read has data: before the
+first snapshot (pending, or failed with none) it renders `—', never a
+misleading `0 convoys' (ga-i3hma)."
   (let* ((work (gascity-dashboard--work ctx))
          (ready (plist-get work :ready))
-         (convoys (seq-count (lambda (c) (not (equal (alist-get 'status c) "closed")))
-                             (plist-get ctx :convoys)))
+         (convoys-data (gascity-dashboard--data
+                        (plist-get (plist-get ctx :loads) :convoys)))
+         (convoys (and convoys-data
+                       (seq-count
+                        (lambda (c) (not (equal (alist-get 'status c) "closed")))
+                        (plist-get ctx :convoys))))
          (have (plist-get ctx :beads))
          (summary (and (or have (gascity-dashboard--data
                                  (plist-get (plist-get ctx :loads) :work)))
-                       (format "%d ready · %d in progress · %d blocked · %d convoys"
+                       (format "%d ready · %d in progress · %d blocked · %s convoys"
                                (length ready) (plist-get work :in-progress)
-                               (plist-get work :blocked) convoys)))
+                               (plist-get work :blocked)
+                               (if convoys (number-to-string convoys) "—"))))
          (rows (append
                 (mapcar (lambda (b)
                           (gascity-dashboard--work-in-progress-row b ctx))
