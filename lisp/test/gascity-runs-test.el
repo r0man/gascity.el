@@ -2473,6 +2473,44 @@ called `convoy' alone (REQ-006)."
                    text))
           (should-not (string-match-p "^  convoy " text)))))))
 
+(ert-deftest gascity-test-run-detail-closed-slice-convoy-not-run-convoy ()
+  "A closed slice convoy repointed into `gc.input_convoy_id' is labelled
+as the implementation convoy, never as the run or source convoy; the
+open launch convoy from `gc.var.convoy_id' stays the source (ec-elkm5.7)."
+  (gascity-test-with-fixture-home
+    (let* ((beads (gascity-runs-test--with-root-meta
+                   (gascity-runs-test--with-root-meta
+                    (gascity-runs-test--active-beads)
+                    "be-52m5" 'gc.var.convoy_id "be-open")
+                   "be-52m5" 'gc.input_convoy_id "be-slice"))
+           (open '((convoy . ((id . "be-open") (status . "open")
+                              (title . "launch input convoy")))
+                   (children . [((id . "be-tnd3z") (status . "open")
+                                 (title . "Triage the demo fixture"))])
+                   (progress . ((closed . 0) (total . 1)))))
+           (slice '((convoy . ((id . "be-slice") (status . "closed")
+                               (title . "slice implementation convoy")))
+                    (progress . ((closed . 8) (total . 8)))))
+           (gascity-runs-test--served
+            (list :beads beads
+                  :convoys (list (cons "be-open" open)
+                                 (cons "be-slice" slice)))))
+      (gascity-runs-test--with-detail beads "be-52m5"
+        (let ((text (buffer-string)))
+          ;; The open launch convoy is the source, not the closed slice.
+          (should (string-match-p "^  Source   input convoy be-open · 1 tracked member"
+                                  text))
+          ;; The closed slice convoy is named by its relation to the run.
+          (should (string-match-p
+                   "^  Implementation convoy be-slice  closed 8/8  slice implementation convoy"
+                   text))
+          ;; No row calls a convoy `convoy' alone or `run convoy', and the
+          ;; run half of the header never carries the slice convoy id.
+          (should-not (string-match-p "^  convoy " text))
+          (should-not (string-match-p "run convoy" text))
+          (should-not (string-match-p "^  Source .*be-slice" text))
+          (should-not (string-match-p "^  Run .*be-slice" text)))))))
+
 (ert-deftest gascity-test-run-detail-counts-labeled ()
   "The Work summary labels steps, deliverables, in-flight, failed and
 beads separately; no bare ratio appears (REQ-010)."
