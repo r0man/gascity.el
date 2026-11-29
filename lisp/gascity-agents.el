@@ -441,10 +441,20 @@ activity — from the rows in hand, no gc call."
                                     collect v))))
     (setq gascity-tabulated--filter-description
           (gascity-tabulated--format-filter gascity-agents--filter))
-    (gascity-tabulated--init-paged
-     (concat "Agents  " (gascity-agents--summary rows)
-             (if errors (gascity-ui-partial-mark (string-join errors "\n")) ""))
-     (mapcar (lambda (a) (gascity-agents--entry a now)) shown))))
+    (let* ((roster (gascity-agents--roster gascity-agents--data))
+           (configured (length roster)))
+      (gascity-tabulated--init-paged
+       (concat "Agents  " (gascity-agents--summary rows)
+               ;; The table is observed-only; the roster also carries the
+               ;; configured agents no status or session row names.  Say
+               ;; how many exist when more than the table shows, so a
+               ;; user wondering why the sling's Who picker is longer
+               ;; than this table has the answer here.
+               (if (> configured (length rows))
+                   (format " · %d configured" configured)
+                 "")
+               (if errors (gascity-ui-partial-mark (string-join errors "\n")) ""))
+       (mapcar (lambda (a) (gascity-agents--entry a now)) shown)))))
 
 (defconst gascity-agents--store-reads
   '((:status ("status"))
@@ -567,8 +577,8 @@ agent keys act on the row at point.
           ("Agent" 34 ,(gascity-agents--pinned-sorter 1))
           ("Rig" 12 ,(gascity-agents--pinned-sorter 2))
           ("State" 9 ,(gascity-agents--pinned-sorter 3))
-          ("Active" 9 ,(gascity-agents--pinned-sorter
-                        4 (gascity-tabulated--time-sorter 4)))
+          ("Last active" 11 ,(gascity-agents--pinned-sorter
+                              4 (gascity-tabulated--time-sorter 4)))
           ("Bead" 10 ,(gascity-agents--pinned-sorter 5))
           ("Prov" 6 ,(gascity-agents--pinned-sorter 6))])
   (setq tabulated-list-padding 1)

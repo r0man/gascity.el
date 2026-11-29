@@ -161,6 +161,13 @@ wheel mode when the backend needs it (`gascity-terminal--arm-wheel')."
   (when (buffer-live-p buffer)
     (with-current-buffer buffer
       (setq gascity-terminal--attach-keys t)
+      ;; A user who attaches to an agent's tmux session sees the agent's
+      ;; own screen with no clue how to come back.  Escape is forwarded
+      ;; to the agent, so the way out is tmux's detach prefix; say so in
+      ;; the header line, appended to whatever the backend already shows.
+      (setq-local header-line-format
+                  (concat (or header-line-format "")
+                          (propertize "  detach: C-b d" 'face 'gascity-dim)))
       (gascity-terminal--arm-wheel buffer)))
   buffer)
 
