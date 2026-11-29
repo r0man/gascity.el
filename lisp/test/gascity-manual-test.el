@@ -1074,10 +1074,16 @@ The shared `demo-project' path is also beads.el's fixture path, so a
 project without our marker must never be deleted; the check also proves
 repeated teardown is idempotent and that a held lock serializes a second
 create instead of sharing the project.  Running the tracked shell check
-here keeps the guarantee exercised by `make check' without a live gc."
+here keeps the guarantee exercised by `make check' without a live gc.  The
+check is offline by construction and reports its captured output, so a red
+CI leg names the failing guard instead of only an exit status."
   (let ((res (gascity-manual-test--call "bash" "doc/screenshots/fixture.sh"
                                         "--self-test")))
-    (should (equal 0 (plist-get res :status)))
+    (unless (equal 0 (plist-get res :status))
+      (ert-fail (format "fixture.sh --self-test exited %s\n--- stdout ---\n%s\n--- stderr ---\n%s"
+                        (plist-get res :status)
+                        (plist-get res :stdout)
+                        (plist-get res :stderr))))
     (should (string-match-p "self-test: PASS" (plist-get res :stderr)))))
 
 (provide 'gascity-manual-test)

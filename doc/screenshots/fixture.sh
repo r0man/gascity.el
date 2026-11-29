@@ -53,7 +53,16 @@ readonly ISOLATION_ENV_VARS=(
   GC_DOLT_PORT
 )
 
-SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# Resolve this script's directory with bash builtins only: the self-test runs
+# a child with a deliberately minimal PATH, and bash 5.3 makes `cd ""' fail
+# where 5.2's was a no-op, so an external `dirname' would abort that child
+# (under `set -e') before its first tool check.
+case "${BASH_SOURCE[0]}" in
+  */*) fixture_script=${BASH_SOURCE[0]} ;;
+  *) fixture_script=$(command -v "${BASH_SOURCE[0]}") ;;
+esac
+SCRIPT_DIR=$(cd -- "${fixture_script%/*}" && pwd)
+unset fixture_script
 readonly SCRIPT_DIR
 readonly REPO="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 readonly SEED_SCRIPT="$SCRIPT_DIR/fixtures/gascity-fixture.sh"
@@ -408,22 +417,51 @@ teardown_fixture() {
 # without our marker must never be deleted; a repeated teardown must also be
 # harmless.  Every subprocess runs with TMPDIR pointed at a scratch directory,
 # so the real fixture and the real demo-project are untouched.
+#
+# Offline by construction: a sentinel `gc' is first on every child's PATH and
+# records, then refuses, any call.  Even a lock that failed to block therefore
+# cannot reach the network or an SSH host-key prompt.  A child run with no
+# system PATH at all still finds the sentinel, so it can prove the lock was
+# skipped without depending on an external tool being missing.
 self_test_fixture() {
   require_tool mktemp
-  local scratch city project err script
+  local scratch city project err script sentinel_bin sentinel_log child_path
+  local holder=""
   scratch=$(mktemp -d "${TMPDIR:-/tmp}/gascity-fixture-self-test.XXXXXX") \
     || die "self-test: mktemp failed"
-  trap 'rm -rf -- "$scratch"' EXIT
+  # Never leak the lock holder or the scratch dir, however this exits.  A
+  # leaked `sleep' would keep `call-process' waiting for the inherited pipe.
+  self_test_cleanup() {
+    if [ -n "$holder" ]; then
+      kill "$holder" 2>/dev/null || true
+      wait "$holder" 2>/dev/null || true
+    fi
+    rm -rf -- "$scratch"
+  }
+  trap 'self_test_cleanup' EXIT
   script="$SCRIPT_DIR/fixture.sh"
   city="$scratch/$FIXTURE_DIR_PREFIX"
   project="$scratch/$FIXTURE_PROJECT_NAME"
   err="$scratch/teardown.err"
 
+  sentinel_bin="$scratch/sentinel-bin"
+  sentinel_log="$scratch/sentinel.log"
+  mkdir -p "$sentinel_bin"
+  cat >"$sentinel_bin/gc" <<'SENTINEL'
+#!/bin/sh
+printf '%s\n' "$*" >>"${GASCITY_FIXTURE_SENTINEL:-/dev/null}"
+printf 'sentinel-gc: offline self-test refuses gc %s\n' "$*" >&2
+exit 99
+SENTINEL
+  chmod +x "$sentinel_bin/gc"
+  child_path="$sentinel_bin:$PATH"
+
   # A marked city and project are removed together.
   mkdir -p "$city" "$project"
   : >"$city/$FIXTURE_MARKER"
   : >"$project/$FIXTURE_PROJECT_MARKER"
-  TMPDIR="$scratch" bash "$script" --teardown --city "$city" >/dev/null 2>&1 \
+  TMPDIR="$scratch" PATH="$child_path" GASCITY_FIXTURE_SENTINEL="$sentinel_log" \
+    bash "$script" --teardown --city "$city" >/dev/null 2>&1 \
     || die "self-test: teardown of a marked fixture failed"
   [ ! -e "$city" ] && [ ! -e "$project" ] \
     || die "self-test: a marked fixture was not removed"
@@ -431,7 +469,8 @@ self_test_fixture() {
   # A project without our marker is refused; neither path is removed.
   mkdir -p "$city" "$project"
   : >"$city/$FIXTURE_MARKER"
-  if TMPDIR="$scratch" bash "$script" --teardown --city "$city" \
+  if TMPDIR="$scratch" PATH="$child_path" GASCITY_FIXTURE_SENTINEL="$sentinel_log" \
+      bash "$script" --teardown --city "$city" \
       >/dev/null 2>"$err"; then
     die "self-test: teardown accepted a non-marker project"
   fi
@@ -444,9 +483,11 @@ self_test_fixture() {
   # Restoring the marker makes teardown succeed, and a second teardown is a
   # no-op (idempotent).
   : >"$project/$FIXTURE_PROJECT_MARKER"
-  TMPDIR="$scratch" bash "$script" --teardown --city "$city" >/dev/null 2>&1 \
+  TMPDIR="$scratch" PATH="$child_path" GASCITY_FIXTURE_SENTINEL="$sentinel_log" \
+    bash "$script" --teardown --city "$city" >/dev/null 2>&1 \
     || die "self-test: teardown after restoring the marker failed"
-  TMPDIR="$scratch" bash "$script" --teardown --city "$city" >/dev/null 2>&1 \
+  TMPDIR="$scratch" PATH="$child_path" GASCITY_FIXTURE_SENTINEL="$sentinel_log" \
+    bash "$script" --teardown --city "$city" >/dev/null 2>&1 \
     || die "self-test: a second teardown failed (not idempotent)"
 
   # Serialization on the shared demo-project.  The project path is one fixed
@@ -456,18 +497,25 @@ self_test_fixture() {
   # message, then prove FIXTURE_LOCK_HELD=1 skips acquisition so a nested
   # capture call cannot deadlock against its own parent.
   if command -v flock >/dev/null 2>&1; then
-    local lock_holder lock_err held_err holder i bash_bin
+    local lock_holder lock_err held_err i bash_bin env_bin
     bash_bin=$(command -v bash)
+    # `env' by absolute path: the FIXTURE_LOCK_HELD check below runs with no
+    # system PATH, and FIXTURE_LOCK_TIMEOUT is readonly so it cannot be a
+    # plain assignment prefix.
+    env_bin=$(command -v env)
     lock_holder="$scratch/lock-held"
     lock_err="$scratch/lock.err"
     held_err="$scratch/held.err"
     rm -f -- "$lock_holder"
+    # Detach the holder from the caller's stdio: if a check below fails and
+    # this function exits first, a `sleep' still holding our stdout would make
+    # `call-process' wait for its pipe to close (~30 s of false runtime).
     (
       exec 9>"$scratch/$FIXTURE_PROJECT_NAME.lock"
       flock -x 9
       : >"$lock_holder"
       sleep 30
-    ) &
+    ) </dev/null >/dev/null 2>&1 &
     holder=$!
     i=0
     while [ ! -e "$lock_holder" ] && [ $i -lt 100 ]; do
@@ -475,30 +523,41 @@ self_test_fixture() {
     done
     [ -e "$lock_holder" ] \
       || die "self-test: lock holder did not start"
-    if TMPDIR="$scratch" env FIXTURE_LOCK_TIMEOUT=1 \
+    if TMPDIR="$scratch" PATH="$child_path" \
+        GASCITY_FIXTURE_SENTINEL="$sentinel_log" \
+        "$env_bin" FIXTURE_LOCK_TIMEOUT=1 \
         bash "$script" --create >/dev/null 2>"$lock_err"; then
       die "self-test: create ignored a held fixture lock"
     fi
+    # The sentinel gc must stay untouched: the create stopped at the lock
+    # instead of building the project or contacting anything over the network.
+    [ ! -s "$sentinel_log" ] \
+      || die "self-test: create reached gc while the lock was held: $(cat "$sentinel_log")"
     grep -q "timed out after 1s waiting for" "$lock_err" \
       || die "self-test: create did not report the lock timeout: $(cat "$lock_err")"
-    # PATH without gc keeps this offline: reaching `require_tool gc' proves
-    # the lock was skipped rather than waited on.
-    mkdir -p "$scratch/empty-bin"
-    if TMPDIR="$scratch" env PATH="$scratch/empty-bin" \
-        FIXTURE_LOCK_TIMEOUT=1 FIXTURE_LOCK_HELD=1 \
+    # FIXTURE_LOCK_HELD=1 skips acquisition, so this child proceeds past the
+    # lock and stops at the next tool check.  PATH holds only the sentinel bin,
+    # so `gc' resolves but `git' does not: reaching `require_tool git' proves
+    # the lock was skipped, and nothing can reach the network.
+    if TMPDIR="$scratch" PATH="$sentinel_bin" \
+        GASCITY_FIXTURE_SENTINEL="$sentinel_log" \
+        "$env_bin" FIXTURE_LOCK_TIMEOUT=1 FIXTURE_LOCK_HELD=1 \
         "$bash_bin" "$script" --create >/dev/null 2>"$held_err"; then
       die "self-test: FIXTURE_LOCK_HELD=1 create unexpectedly succeeded"
     fi
     if grep -q "timed out" "$held_err"; then
       die "self-test: FIXTURE_LOCK_HELD=1 still waited on the lock: $(cat "$held_err")"
     fi
-    grep -q "required tool not found on PATH: gc" "$held_err" \
+    grep -q "required tool not found on PATH: git" "$held_err" \
       || die "self-test: FIXTURE_LOCK_HELD=1 did not proceed: $(cat "$held_err")"
+    [ ! -s "$sentinel_log" ] \
+      || die "self-test: FIXTURE_LOCK_HELD=1 reached gc: $(cat "$sentinel_log")"
     kill "$holder" 2>/dev/null || true
     wait "$holder" 2>/dev/null || true
+    holder=""
   fi
 
-  rm -rf -- "$scratch"
+  self_test_cleanup
   trap - EXIT
   printf 'fixture.sh: self-test: PASS\n' >&2
 }
