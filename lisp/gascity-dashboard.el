@@ -2909,7 +2909,8 @@ code 1 (ga-n81xm)."
              (user-error
               "Cannot resolve this view's city bead store — open the view from a city"))
            (unless (fboundp 'beads-dashboard) (require 'beads-dashboard nil t))
-           (beads-dashboard :directory store)))))))
+           (beads-dashboard :directory store
+                            :city (gascity-beads--view-city-name))))))))
 
 (defvar-keymap gascity-jump-map
   :doc "The `j' jump prefix of every gascity view (dashboard-v3 §5.2)."

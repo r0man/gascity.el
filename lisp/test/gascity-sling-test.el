@@ -1326,6 +1326,52 @@ template; none derives nothing."
                        '(:target "hello-world/gc.implementation-worker"
                          :source implementation-worker)))))))
 
+(ert-deftest gascity-test-sling-derive-target-follows-bead-scope ()
+  "The derivation follows the bead's scope: a city bead derives the
+city's mayor and never a rig target; a rig bead derives its rig's
+worker and never the city's mayor; memory and formula answers from
+another scope are skipped; freeform work keeps the legacy convention."
+  (let* ((city gascity-sling-test--city)
+         (roster (list (list :name "mayor" :rig nil)
+                       (list :name "hello-world/gc.implementation-worker"
+                             :rig "hello-world")))
+         (rigs (list (gascity-rig :name "bright-lights" :prefix "bl" :hq t)
+                     (gascity-rig :name "hello-world" :prefix "hw")))
+         (city-scope (list :city city :formula "build-basic" :target nil
+                           :work "bl-5ja"))
+         (rig-scope (list :city city :formula "build-basic" :target nil
+                          :work "hw-aij")))
+    (cl-letf (((symbol-function 'gascity-rigs-cached)
+               (lambda (&rest _) rigs)))
+      ;; A city bead (prefix resolves to the HQ rig) derives the mayor.
+      (should (equal (gascity-sling--derive-target city-scope roster nil)
+                     '(:target "mayor" :source implementation-worker)))
+      ;; A rig bead derives its rig's worker, not the mayor.
+      (should (equal (gascity-sling--derive-target rig-scope roster nil)
+                     '(:target "hello-world/gc.implementation-worker"
+                       :source implementation-worker)))
+      ;; A rig-scoped memory does not fit a city bead.
+      (should (equal (gascity-sling--derive-target
+                      city-scope roster
+                      (list (cons (cons city "build-basic")
+                                  "hello-world/gc.reviewer")))
+                     '(:target "mayor" :source implementation-worker)))
+      ;; A city-scoped memory fits a city bead.
+      (should (equal (gascity-sling--derive-target
+                      city-scope roster
+                      (list (cons (cons city "build-basic") "mayor")))
+                     '(:target "mayor" :source memory)))
+      ;; A city bead's formula run-operator is rig-scoped: skipped.
+      (should (equal (gascity-sling--derive-target
+                      city-scope roster nil gascity-sling-test--live-build-basic)
+                     '(:target "mayor" :source implementation-worker)))
+      ;; Freeform work keeps the legacy convention (any single worker).
+      (should (equal (gascity-sling--derive-target
+                      (plist-put (copy-sequence city-scope) :work "fix the docs")
+                      roster nil)
+                     '(:target "hello-world/gc.implementation-worker"
+                       :source implementation-worker))))))
+
 (ert-deftest gascity-test-sling-target-memory-hit-and-miss ()
   "The per-(city, formula) target memory: a launch records its target,
 the same pair derives it back (hit), another formula or another city
@@ -2527,6 +2573,17 @@ never a gc call (F6)."
     (should (equal (gascity-sling--work-title "cv-1") "Convoy thing"))
     (should-not (gascity-sling--work-title "missing"))
     (should-not (gascity-sling--work-title "freeform text"))))
+
+(ert-deftest gascity-test-sling-work-choices-skips-closed ()
+  "Closed beads and convoys are not slingable and never offered; open
+work keeps its `title · status · store' row."
+  (let ((payload '(:beads (((id . "hw-1") (title . "Fix login") (status . "open"))
+                           ((id . "hw-2") (title . "Old") (status . "closed")))
+                  :convoys (((id . "cv-1") (title . "Live convoy") (status . "open"))
+                            ((id . "cv-2") (title . "Done convoy") (status . "closed"))))))
+    (should (equal (gascity-sling--work-choices payload)
+                   '(("hw-1" . "Fix login · open · city")
+                     ("cv-1" . "Live convoy · convoy · city"))))))
 
 (ert-deftest gascity-test-sling-work-picker-carries-title ()
   "A bead picked with `A' carries its title into the scope, so the

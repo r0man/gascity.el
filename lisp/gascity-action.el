@@ -1298,27 +1298,74 @@ roster's configured template (a pool): slinging to it routes the
 bead to an eligible session of the pool, so a live instance's
 suffixed name never counts.")
 
-(defun gascity-sling--implementation-worker-target (roster)
-  "Return ROSTER's single rig-scoped implementation worker, or nil.
+(defun gascity-sling--implementation-worker-target (roster &optional scope)
+  "Return ROSTER's single implementation worker for SCOPE, or nil.
 Exactly one `<rig>/gc.implementation-worker' derives that name (the
 convention rule, WI-3); two or more — one per rig — are ambiguous, and
-a city-scoped worker never counts: both skip the rule.  ROSTER is a
-list of agent plists (`:name' the qualified name, `:rig' the rig).
-Duplicate entries of the same agent are one."
+a city-scoped worker never counts: both skip the rule.  SCOPE, when
+non-nil, is the bead's rig name and only that rig's worker counts; nil
+keeps the whole-roster ambiguity check.  ROSTER is a list of agent
+plists (`:name' the qualified name, `:rig' the rig).  Duplicate entries
+of the same agent are one."
   (let ((names (delete-dups
                 (delq nil
                       (mapcar
                        (lambda (a)
                          (let ((name (plist-get a :name)))
-                           (and (stringp name)
-                                (string-match
-                                 (format "\\`\\(.+\\)/%s\\'"
-                                         (regexp-quote
-                                          gascity-sling--implementation-worker))
-                                 name)
-                                name)))
+                           (when (and (stringp name)
+                                      (string-match
+                                       (format "\\`\\(.+\\)/%s\\'"
+                                               (regexp-quote
+                                                gascity-sling--implementation-worker))
+                                       name)
+                                      (or (null scope)
+                                          (equal (match-string 1 name) scope)))
+                             name)))
                        roster)))))
     (pcase names (`(,only) only) (_ nil))))
+
+(defun gascity-sling--target-scope (target)
+  "Return TARGET's rig prefix, or nil when TARGET is city-scoped.
+A qualified target is `<rig>/<agent>'; a bare name has no rig prefix
+and is city-scoped."
+  (when (and (stringp target)
+             (string-match "\\`\\([^/]+\\)/" target))
+    (match-string 1 target)))
+
+(defun gascity-sling--bead-scope (scope)
+  "Return SCOPE's work-bead scope: a rig name, `city', or nil.
+A bead whose prefix resolves to a non-HQ rig returns that rig's name.
+A bead whose prefix resolves to the city HQ returns `city': the HQ is
+the city itself, not a rig.  Freeform work and unresolvable prefixes
+return nil (unknown), keeping the legacy convention."
+  (when-let* ((work (gascity-sling--work scope))
+              (prefix (gascity-beads--id-prefix work))
+              (city (plist-get scope :city)))
+    (when-let* ((rig (seq-find (lambda (r)
+                                 (equal (gascity-rig-prefix r) prefix))
+                               (gascity-rigs-cached city))))
+      (if (gascity-rig-hq rig) 'city (gascity-rig-name rig)))))
+
+(defun gascity-sling--scope-fits-p (target bead-scope)
+  "Return non-nil when TARGET fits BEAD-SCOPE.
+BEAD-SCOPE `city' admits only city-scoped targets; a rig name admits
+only that rig's targets; nil (unknown or freeform) admits anything."
+  (pcase bead-scope
+    ('city (null (gascity-sling--target-scope target)))
+    ((and (pred stringp) rig) (equal (gascity-sling--target-scope target) rig))
+    (_ t)))
+
+(defconst gascity-sling--city-convention "mayor"
+  "The city's coordinating agent for a city-scoped bead's Who default.")
+
+(defun gascity-sling--city-convention-target (roster)
+  "Return the city's coordinating agent name from ROSTER, or nil.
+The city's `mayor' when the roster carries it; nil otherwise."
+  (when-let* ((agent (seq-find
+                      (lambda (a) (equal (plist-get a :name)
+                                         gascity-sling--city-convention))
+                      roster)))
+    (plist-get agent :name)))
 
 (defun gascity-sling--formula-target (scope recipe)
   "Return SCOPE's formula-derived Who answer, or nil.
@@ -1346,8 +1393,11 @@ The design's order (REQ-005): \(1) the work bead's rig
 rig data carries none; \(2) the per-(city, formula) target memory;
 \(3) the picked formula's coordinating run target, qualified with the
 work bead's rig (`gascity-sling--formula-target', ga-rghou);
-\(4) the implementation-worker convention — ROSTER's exactly one
-rig-scoped `gc.implementation-worker' when unambiguous.  Pure over
+\(4) the convention — a rig bead's exactly one
+`<rig>/gc.implementation-worker' when unambiguous, or a city bead's
+`mayor'.  The derivation follows the bead's scope: a city bead (its
+prefix resolves to the HQ rig, or no rig) never derives a rig-scoped
+target, and a rig bead never derives another rig's target.  Pure over
 its inputs: SCOPE is the menu's scope plist, ROSTER a list of agent
 plists (`:name' `:rig'), MEMORY the `gascity-sling--target-memory'
 alist and RECIPE the picked formula's cached recipe (nil when none is
@@ -1357,14 +1407,27 @@ picked or the read has not answered).  The answer is `(:target NAME
 tag and the `T' picker's seed render from it — or nil when no rule
 derives.  A target set in the scope wins over the derivation; this
 function never consults it."
-  (or (when-let* ((target (gascity-sling--rig-default-target scope)))
-        (list :target target :source 'rig-default))
-      (when-let* ((target (gascity-sling--memory-target scope memory)))
-        (list :target target :source 'memory))
-      (when-let* ((answer (gascity-sling--formula-target scope recipe)))
-        answer)
-      (when-let* ((target (gascity-sling--implementation-worker-target roster)))
-        (list :target target :source 'implementation-worker))))
+  (let* ((bead-scope (gascity-sling--bead-scope scope))
+         (city-scope (eq bead-scope 'city))
+         (rig-scope (and (stringp bead-scope) bead-scope)))
+    (or (when-let* ((target (gascity-sling--rig-default-target scope)))
+          (list :target target :source 'rig-default))
+        (when-let* ((target (gascity-sling--memory-target scope memory)))
+          (when (gascity-sling--scope-fits-p target bead-scope)
+            (list :target target :source 'memory)))
+        (when-let* ((answer (gascity-sling--formula-target scope recipe)))
+          (when (gascity-sling--scope-fits-p (plist-get answer :target) bead-scope)
+            answer))
+        (when-let* ((target (cond
+                             (city-scope
+                              (gascity-sling--city-convention-target roster))
+                             (rig-scope
+                              (gascity-sling--implementation-worker-target
+                               roster rig-scope))
+                             (t
+                              (gascity-sling--implementation-worker-target
+                               roster)))))
+          (list :target target :source 'implementation-worker)))))
 
 
 (defun gascity-sling--roster (&optional city)
@@ -1607,14 +1670,19 @@ answer is still completion candidates."
 The mockup §6a rows: (ID . \"title · status · store\") — the open
 beads of every store first, then the convoys (`convoy' in the
 status's place: `gc convoy list' reports none).  A row without an id
-is skipped, never guessed at.  Pure."
+is skipped, never guessed at, and so is closed work: the picker
+offers only open, in-progress and blocked beads and open convoys.
+Pure."
   (let ((store (lambda (row)
-                 (or (cdr (assq 'gascity-rig row)) "city"))))
+                 (or (cdr (assq 'gascity-rig row)) "city")))
+        (closed-p (lambda (row)
+                    (equal (alist-get 'status row) "closed"))))
     (delq nil
           (append
            (mapcar
             (lambda (b)
               (and (alist-get 'id b)
+                   (not (funcall closed-p b))
                    (cons (alist-get 'id b)
                          (format "%s · %s · %s"
                                  (or (alist-get 'title b) (alist-get 'id b))
@@ -1624,6 +1692,7 @@ is skipped, never guessed at.  Pure."
            (mapcar
             (lambda (c)
               (and (alist-get 'id c)
+                   (not (funcall closed-p c))
                    (cons (alist-get 'id c)
                          (format "%s · convoy · %s"
                                  (or (alist-get 'title c) (alist-get 'id c))

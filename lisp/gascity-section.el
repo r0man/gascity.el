@@ -888,6 +888,15 @@ spawns gc."
         (and gascity-context-project-root
              (gascity-context-city-root gascity-context-project-root)))))
 
+(defun gascity-beads--view-city-name (&optional dir)
+  "Return the basename of the view's city root, or nil.
+DIR defaults to `default-directory'.  Passed to beads.el's board as its
+`:city' label so the header names the city the view actually belongs
+to, not the ambient `GC_CITY' (which can be another city when a view's
+buffer sits in a different tree)."
+  (when-let* ((root (gascity-beads--view-city-root dir)))
+    (file-name-nondirectory (directory-file-name root))))
+
 (defun gascity-rig-names-for-prompt ()
   "Return the city's rig names for a completion prompt, never blocking.
 Answers from the rig memo (`gascity-rigs-cached'); the store's
@@ -1126,7 +1135,9 @@ to the contextual one."
       (user-error "Beads.el is not available to show beads for %s"
                   (or name "?")))
     (gascity-beads-call-with-rig-store
-     rig (lambda (dir) (beads-dashboard :directory dir)))))
+     rig (lambda (dir)
+           (beads-dashboard :directory dir
+                            :city (gascity-beads--view-city-name))))))
 
 (defun gascity-agent-beads (agent)
   "Open beads.el's board scoped to AGENT's worktree.
@@ -1142,7 +1153,8 @@ or beads.el is unavailable."
     (unless (fboundp 'beads-dashboard)
       (require 'beads-dashboard nil t))
     (if (fboundp 'beads-dashboard)
-        (beads-dashboard :directory (file-name-as-directory (expand-file-name dir)))
+        (beads-dashboard :directory (file-name-as-directory (expand-file-name dir))
+                         :city (gascity-beads--view-city-name))
       (user-error "Beads.el is not available to show beads for %s" name))))
 
 ;;;###autoload
