@@ -40,6 +40,8 @@
 (declare-function gascity--log "gascity")
 (declare-function gascity-bead-show-at-point "gascity-section")
 (declare-function gascity-beads--bead-path-cached "gascity-section" (id))
+(declare-function gascity-beads-completion-install "gascity-beads-completion"
+                  (&optional buffer dir))
 (declare-function gascity-rigs-cached-prefixes "gascity-context")
 
 ;;; Forwarded surface: every symbol gascity's own code and history used
@@ -185,17 +187,26 @@ prefix — no file access."
       dir)))
 
 (defun gascity-terminal--beads-integrate (buffer city)
-  "Install bead-id eldoc in the attach BUFFER for captured CITY.
+  "Install bead-id eldoc and completion in the attach BUFFER for CITY.
 CITY is the city context captured when the attach started (the
 calling buffer's installed scope first, else `gascity-context-city-root',
 else nil); it delegates to `gascity-beads-eldoc-install' — the one
 install path every gascity buffer uses (REQ-001, TS-1) — so the
 resolver is a function of the id, never the agent's store: an id from
 another rig, or a city-store id, resolves to its own store (REQ-002).
+After it, the city-wide bead completion installer is called for the same
+city behind an `fboundp' guard: the attach buffer is created by the
+terminal backend, not the view factory, so this is its install site per
+plan §10.  Only the buffer-local table function and CAPF are set — no
+terminal key is bound and no live-terminal keymap changes; completion
+stays reachable from the backend's copy/edit mode (`vterm-copy-mode',
+`eat-copy-mode', `term-line-mode') with M-TAB/C-M-i (REQ-004).
 Nil CITY installs nothing and starts no fill (D8), and a beads.el
 without the eldoc variables is left alone.  Nothing here spawns gc.
-Returns BUFFER."
-  (gascity-beads-eldoc-install buffer city))
+Returns BUFFER when installed, nil otherwise."
+  (prog1 (gascity-beads-eldoc-install buffer city)
+    (when (fboundp 'gascity-beads-completion-install)
+      (gascity-beads-completion-install buffer city))))
 
 (defun gascity-terminal-attach-tmux (session &optional socket dir store)
   "Attach to tmux SESSION in a terminal buffer, without blocking Emacs.

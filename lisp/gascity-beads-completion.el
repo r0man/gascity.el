@@ -40,6 +40,16 @@
 ;; cities on one host — never share candidates (REQ-007).  The same scope
 ;; is part of the origin table's key, so duplicate ids in different
 ;; cities cannot overwrite one another's origin.
+;;
+;; The install path (plan §10, §11) is `gascity-beads-completion-install':
+;; it captures the city scope and this module's own map snapshot in
+;; permanent buffer locals, registers the buffer in a weak registry, and
+;; applies only the buffer-local table function plus the CAPF from
+;; beads.el.  It never calls `beads-completion-mode' or any global mode,
+;; and installs nothing outside a city (REQ-004, REQ-009, REQ-011).
+;; `gascity-beads-completion-clear' is the escape hatch: it restores
+;; beads.el's default table function, removes the CAPF from registered
+;; live buffers, and drops the cache.
 
 ;;; Code:
 
@@ -395,9 +405,11 @@ and a passed token is handed to beads.el unchanged (plan §5)."
 
 (defun gascity-beads-completion-table ()
   "Return a city-wide completion table over the current buffer's city.
-The map comes from `gascity-beads-eldoc--buffer-map', the same snapshot
-rule the eldoc installer and `C-c b' use, so an attach buffer pinned to
-an out-of-city worktree still answers for its captured city.  Issues
+The map comes from `gascity-beads-completion--buffer-map': this buffer's
+captured completion scope first, then the eldoc snapshot, so an attach
+buffer pinned to an out-of-city worktree still answers for its captured
+city and a direct install without the eldoc installer still resolves
+its city.  Issues
 come from `gascity-beads-completion--issues' (city store and rig stores
 merged); beads.el's `beads-completion-issue-table-from' owns the
 candidates, properties, metadata, group, and sort (REQ-001, REQ-003).
@@ -410,7 +422,7 @@ resolved on the first accepted candidate action, after the gate, so a
 rejected token starts no store read; the table is rebuilt per
 invocation and nothing here waits, falls back synchronously, or sets a
 timer (plan §9)."
-  (let ((map (gascity-beads-eldoc--buffer-map))
+  (let ((map (gascity-beads-completion--buffer-map))
         (table 'unset))
     (lambda (string pred action)
       (cond
@@ -429,6 +441,158 @@ timer (plan §9)."
         (if table
             (funcall table string pred action)
           (complete-with-action action nil string pred)))))))
+
+;;; Buffer wiring (plan §10, §11)
+
+;; This is the only buffer-local installation of city-wide bead
+;; completion.  It deliberately does not call `beads-completion-mode' or
+;; any global completion mode (REQ-011): the table function and the CAPF
+;; are installed per buffer, and only in buffers that belong to a city.
+
+(defvar-local gascity-beads-completion--scope nil
+  "The city scope this buffer's bead completion answers for.
+Captured by `gascity-beads-completion-install' from the install
+context (a `gascity-context-scope-key'), never re-derived from the
+buffer's `default-directory'.  Nil in buffers gascity does not own.
+Permanent local: every view enables its major mode after the factory
+installed the wiring, and `kill-all-local-variables' must not lose the
+city the buffer was opened for.")
+(put 'gascity-beads-completion--scope 'permanent-local t)
+
+(defvar-local gascity-beads-completion--map nil
+  "The city map snapshot captured for this buffer, or nil while cold.
+Captured by `gascity-beads-completion-install' so a direct install
+without the eldoc installer still answers for the buffer's city.  The
+eldoc snapshot remains authoritative when it is present and in scope.
+Permanent local for the same reason as
+`gascity-beads-completion--scope'.")
+(put 'gascity-beads-completion--map 'permanent-local t)
+
+(defvar gascity-beads-completion--buffers (make-hash-table :test 'eq :weakness 'key)
+  "Weak registry of the buffers the install path wired.
+Weakly keyed by buffer, so a killed buffer is forgotten without a
+prune pass; `gascity-beads-completion-clear' walks it to unapply the
+wiring from the live ones.")
+
+(defun gascity-beads-completion--map-for-scope (scope)
+  "Return the warm city map for SCOPE, or nil while it is cold.
+Reads the landed map table directly: this is the captured-city lookup
+that must never re-derive a city from a worktree `default-directory'."
+  (when scope
+    (when-let* ((map (gethash scope gascity-beads-eldoc--maps)))
+      (when (gascity-beads-eldoc--map-fetched-at map)
+        map))))
+
+(defun gascity-beads-completion--buffer-map (&optional dir)
+  "Return the prefix to store map the current buffer completes against.
+The buffer's captured completion snapshot is authoritative when its
+scope matches the captured city (plan §10); otherwise answer the warm
+map of the captured scope, and only then fall back to
+`gascity-beads-eldoc--buffer-map' (the installed eldoc snapshot, or the
+city map of DIR, defaulting to `default-directory', when neither
+install ran).  A worktree `default-directory' therefore never
+re-scopes a buffer whose city was captured at install time (REQ-008)."
+  (let ((scope gascity-beads-completion--scope)
+        (snapshot gascity-beads-completion--map))
+    (cond
+     ((and snapshot
+           (equal (gascity-beads-eldoc--map-scope snapshot) scope))
+      snapshot)
+     ((gascity-beads-completion--map-for-scope scope))
+     (t (gascity-beads-eldoc--buffer-map dir)))))
+
+(defun gascity-beads-completion--apply (buffer)
+  "Apply BUFFER's installed completion contract.
+Sets the buffer-local `beads-completion-table-function' to
+`gascity-beads-completion-table' and adds `beads-completion-at-point'
+to the buffer's local `completion-at-point-functions'.  Idempotent, and
+a no-op against a beads.el without the indirection.  Binds no key and
+touches no keymap.  Returns BUFFER."
+  (when (buffer-live-p buffer)
+    (require 'beads-completion nil t)
+    (with-current-buffer buffer
+      (when (boundp 'beads-completion-table-function)
+        (setq-local beads-completion-table-function
+                    #'gascity-beads-completion-table))
+      (when (fboundp 'beads-completion-at-point)
+        (add-hook 'completion-at-point-functions
+                  #'beads-completion-at-point nil t)))
+    buffer))
+
+(defun gascity-beads-completion-install (&optional buffer dir)
+  "Install city-wide bead completion in BUFFER for DIR's city.
+BUFFER defaults to the current buffer.  DIR is the city context to
+capture, defaulting to BUFFER's `default-directory'; it is the city
+root for a view and the origin city's root for an attach.  The scope
+and this module's own map snapshot are captured now in permanent
+buffer locals, so a later major-mode switch, a worktree-pinned attach,
+or a changed `default-directory' never re-derives the city (plan §10).
+
+No city context — DIR outside any city tree — installs nothing and
+starts no fill, leaving beads.el's own behavior untouched (D8,
+REQ-011).  A nil `gascity-beads-completion-enabled' is likewise a
+no-op; nothing here calls `beads-completion-mode' or any global mode.
+Returns BUFFER when installed, nil otherwise."
+  (let ((buffer (or buffer (current-buffer))))
+    (when (and (buffer-live-p buffer)
+               gascity-beads-completion-enabled)
+      (let* ((dir (or dir (buffer-local-value 'default-directory buffer)))
+             (city (gascity-context-city-root dir)))
+        (when city
+          (with-current-buffer buffer
+            (setq gascity-beads-completion--scope
+                  (gascity-context-scope-key dir))
+            (setq gascity-beads-completion--map (gascity-beads-eldoc-map dir))
+            (puthash buffer t gascity-beads-completion--buffers)
+            (gascity-beads-completion--apply buffer)
+            buffer))))))
+
+(defun gascity-beads-completion--reinstall ()
+  "Re-apply this buffer's city-wide bead completion after a mode switch.
+On `after-change-major-mode-hook', like the eldoc reinstall: every view
+enables its major mode AFTER the factory installed the wiring, and the
+mode's `kill-all-local-variables' drops the auto buffer-local table
+function and the CAPF.  The scope is permanent-local, so it survives to
+re-apply from.  Guarded by the enable option; a no-op in buffers
+gascity does not own (no captured scope)."
+  (when (and gascity-beads-completion-enabled
+             gascity-beads-completion--scope)
+    (gascity-beads-completion--apply (current-buffer))))
+
+(defun gascity-beads-completion-clear ()
+  "Remove the city-wide completion wiring and drop the caches.
+Restores beads.el's default `beads-completion-table-function' in every
+registered live buffer, removes `beads-completion-at-point' from their
+local `completion-at-point-functions', and clears the per-store cache
+and the scoped origin table.  It is the escape hatch for a user who
+turns `gascity-beads-completion-enabled' off in a running session; it
+never enables or disables beads.el's global completion mode."
+  (interactive)
+  (maphash
+   (lambda (buffer _)
+     (when (buffer-live-p buffer)
+       (with-current-buffer buffer
+         (when (boundp 'beads-completion-table-function)
+           (setq-local beads-completion-table-function
+                       (default-value 'beads-completion-table-function)))
+         (when (boundp 'completion-at-point-functions)
+           (setq-local
+            completion-at-point-functions
+            (remq #'beads-completion-at-point
+                  completion-at-point-functions))))))
+   gascity-beads-completion--buffers)
+  (clrhash gascity-beads-completion--buffers)
+  (gascity-beads-completion-clear-cache))
+
+;;; Hook registration (plan §10)
+
+;; Every buffer the view factory creates (vui views, tabulated lists,
+;; agent/session detail, compose buffers) goes through the one install
+;; path; attach buffers are wired by `gascity-terminal--beads-integrate'.
+(add-hook 'gascity-view-created-functions #'gascity-beads-completion-install)
+
+;; Major-mode setup must not lose the wiring.
+(add-hook 'after-change-major-mode-hook #'gascity-beads-completion--reinstall)
 
 (provide 'gascity-beads-completion)
 ;;; gascity-beads-completion.el ends here

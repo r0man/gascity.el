@@ -14,8 +14,9 @@
 ;; The store boundary is stubbed: `gascity-store-fetch' and
 ;; `gascity-store-get' are replaced per test so callbacks are fired by hand
 ;; and no live city or `bd' is ever touched.  WI-2 adds the allowed-prefix
-;; gate and the completion table (plan §5, §9); buffer wiring and
-;; invalidation hooks belong to later work items and are not exercised here.
+;; gate and the completion table (plan §5, §9); WI-3 adds the buffer and
+;; terminal install path and the clear/disable escape hatch (plan §10,
+;; §11).  Invalidation hooks belong to the next work item.
 
 ;;; Code:
 
@@ -468,6 +469,244 @@ Only `gascity-store-fetch' may schedule a read (plan §6, §9)."
           (funcall table "" nil 'metadata)
           (all-completions "aa" table)
           (should-not sync-calls))))))
+
+;;; Buffer wiring and clear (plan §10, §11)
+
+(defun gascity-beads-completion-test--make-city ()
+  "Create a temporary city directory and return it, with a trailing slash."
+  (let ((dir (file-name-as-directory
+              (make-temp-file "gascity-completion-city" t))))
+    (with-temp-file (expand-file-name "city.toml" dir)
+      (insert ""))
+    dir))
+
+(defun gascity-beads-completion-test--warm-city-map (city)
+  "Return a warm map scoped to CITY with one `aa' prefix."
+  (gascity-beads-eldoc--map-create
+   :scope (gascity-context-city-root city)
+   :city city
+   :fetched-at (float-time)
+   :prefixes '("aa")
+   :stores '(("aa" . "/store/rig/"))))
+
+(defmacro gascity-beads-completion-test--with-wiring (&rest body)
+  "Run BODY with an empty wiring registry and a clean cache."
+  (declare (indent 0))
+  `(progn
+     (gascity-beads-completion-clear-cache)
+     (clrhash gascity-beads-completion--buffers)
+     (unwind-protect
+         (progn ,@body)
+       (gascity-beads-completion-clear-cache)
+       (clrhash gascity-beads-completion--buffers))))
+
+(ert-deftest gascity-test-beads-completion-install-wires-buffer ()
+  "Install sets the buffer-local table function and CAPF, no global mode.
+The captured city scope and map survive a worktree `default-directory',
+and the buffer joins the weak registry (plan §10, REQ-004, REQ-011)."
+  (require 'beads-completion nil t)
+  (skip-unless (and (boundp 'beads-completion-table-function)
+                    (fboundp 'beads-completion-at-point)))
+  (let ((city (gascity-beads-completion-test--make-city)))
+    (unwind-protect
+        (gascity-beads-completion-test--with-wiring
+          (let ((map (gascity-beads-completion-test--warm-city-map city))
+                (global-mode (default-value 'beads-completion-mode)))
+            (cl-letf (((symbol-function 'gascity-beads-eldoc-map)
+                       (lambda (&optional dir)
+                         (unless (equal dir city)
+                           (error "fill asked for %S, not the city" dir))
+                         map))
+                      ((symbol-function 'beads-completion-mode)
+                       (lambda (&rest _)
+                         (error "install enabled a global completion mode"))))
+              (with-temp-buffer
+                (setq default-directory city)
+                (should (eq (gascity-beads-completion-install
+                             (current-buffer))
+                            (current-buffer)))
+                (should (eq beads-completion-table-function
+                            #'gascity-beads-completion-table))
+                (should (memq #'beads-completion-at-point
+                              completion-at-point-functions))
+                (should (eq gascity-beads-completion--map map))
+                (should (equal gascity-beads-completion--scope
+                               (gascity-context-city-root city)))
+                (should (gethash (current-buffer)
+                                 gascity-beads-completion--buffers))
+                (should (eq (default-value 'beads-completion-mode)
+                            global-mode))))))
+      (delete-directory city t))))
+
+(ert-deftest gascity-test-beads-completion-install-survives-major-mode ()
+  "A major-mode switch re-applies the table function and CAPF (plan §10).
+The factory installs before the mode runs, and the mode's
+`kill-all-local-variables' drops the auto buffer-local table function;
+`after-change-major-mode-hook' repairs both from the permanent scope."
+  (require 'beads-completion nil t)
+  (skip-unless (and (boundp 'beads-completion-table-function)
+                    (fboundp 'beads-completion-at-point)))
+  (let ((city (gascity-beads-completion-test--make-city)))
+    (unwind-protect
+        (gascity-beads-completion-test--with-wiring
+          (let ((map (gascity-beads-completion-test--warm-city-map city)))
+            (cl-letf (((symbol-function 'gascity-beads-eldoc-map)
+                       (lambda (&optional _dir) map)))
+              (with-temp-buffer
+                (setq default-directory city)
+                (gascity-beads-completion-install (current-buffer))
+                (text-mode)
+                (should (equal gascity-beads-completion--scope
+                               (gascity-context-city-root city)))
+                (should (eq gascity-beads-completion--map map))
+                (should (eq beads-completion-table-function
+                            #'gascity-beads-completion-table))
+                (should (memq #'beads-completion-at-point
+                              completion-at-point-functions))))))
+      (delete-directory city t))))
+
+(ert-deftest gascity-test-beads-completion-install-captures-own-map ()
+  "A direct install answers from its captured map, not the worktree directory.
+No eldoc installer runs here, and `default-directory' sits outside every
+city tree; the table must still use the completion module's own snapshot
+(plan §10, REQ-004)."
+  (gascity-beads-completion-test--with-wiring
+    (let* ((city (gascity-beads-completion-test--make-city))
+           (worktree (file-name-as-directory
+                      (make-temp-file "gascity-completion-worktree" t)))
+           (map (gascity-beads-completion-test--warm-city-map city))
+           (store (gascity-remote-canonical-dir "/store/rig/"))
+           (asked nil))
+      (unwind-protect
+          (progn
+            (gascity-beads-completion-test--put
+             (gascity-beads-completion-test--entry
+              (gascity-context-city-root city) store
+              (list (gascity-beads-completion-test--issue "aa-1" "One"))))
+            (cl-letf (((symbol-function 'gascity-beads-eldoc-map)
+                       (lambda (&optional dir)
+                         (setq asked dir)
+                         map))
+                      ((symbol-function 'gascity-beads-eldoc--buffer-map)
+                       (lambda (&optional _dir)
+                         (error "fell back to default-directory")))
+                      ((symbol-function 'gascity-beads-completion--stores)
+                       (lambda (_map) (list store))))
+              (with-temp-buffer
+                (setq default-directory worktree)
+                (gascity-beads-completion-install (current-buffer) city)
+                (should (equal asked city))
+                ;; Re-pinning the buffer elsewhere cannot re-scope it.
+                (setq default-directory "/")
+                (should (eq (gascity-beads-completion--buffer-map) map))
+                (should (equal (all-completions
+                                "aa" (gascity-beads-completion-table))
+                               '("aa-1"))))))
+        (delete-directory city t)
+        (delete-directory worktree t)))))
+
+(ert-deftest gascity-test-beads-completion-install-no-city-is-a-no-op ()
+  "Without a city root nothing is installed and no fill starts (D8, REQ-011)."
+  (gascity-beads-completion-test--with-wiring
+    (let ((outside (file-name-as-directory
+                    (make-temp-file "gascity-completion-nocity" t))))
+      (unwind-protect
+          (cl-letf (((symbol-function 'gascity-beads-eldoc-map)
+                     (lambda (&rest _) (error "started a fill"))))
+            (with-temp-buffer
+              (setq default-directory outside)
+              (should-not (gascity-beads-completion-install
+                           (current-buffer)))
+              (should-not gascity-beads-completion--scope)
+              (should-not gascity-beads-completion--map)
+              (should-not (local-variable-p 'beads-completion-table-function))
+              (should-not (memq (current-buffer)
+                                (let (buffers)
+                                  (maphash (lambda (buffer _)
+                                             (push buffer buffers))
+                                           gascity-beads-completion--buffers)
+                                  buffers)))))
+        (delete-directory outside t)))))
+
+(ert-deftest gascity-test-beads-completion-install-honors-enabled ()
+  "A nil enable option is a no-op that starts no fill (REQ-009)."
+  (gascity-beads-completion-test--with-wiring
+    (let ((city (gascity-beads-completion-test--make-city))
+          (gascity-beads-completion-enabled nil))
+      (unwind-protect
+          (cl-letf (((symbol-function 'gascity-beads-eldoc-map)
+                     (lambda (&rest _) (error "started a fill"))))
+            (with-temp-buffer
+              (setq default-directory city)
+              (should-not (gascity-beads-completion-install
+                           (current-buffer)))
+              (should-not gascity-beads-completion--scope)
+              (should-not (local-variable-p 'beads-completion-table-function))
+              (should-not (gascity-beads-completion--reinstall))))
+        (delete-directory city t)))))
+
+(ert-deftest gascity-test-beads-completion-install-keeps-terminal-keys ()
+  "Installing in a terminal-like buffer changes no keymap (REQ-004).
+Only the table function and CAPF are set; completion stays reachable
+from the backend's copy/edit mode, so no live-terminal key is stolen."
+  (require 'beads-completion nil t)
+  (skip-unless (and (boundp 'beads-completion-table-function)
+                    (fboundp 'beads-completion-at-point)))
+  (let ((city (gascity-beads-completion-test--make-city)))
+    (unwind-protect
+        (gascity-beads-completion-test--with-wiring
+          (let ((map (gascity-beads-completion-test--warm-city-map city))
+                (keymap (make-sparse-keymap))
+                (before nil))
+            (define-key keymap (kbd "M-TAB") #'ignore)
+            (define-key keymap (kbd "C-M-i") #'ignore)
+            (cl-letf (((symbol-function 'gascity-beads-eldoc-map)
+                       (lambda (&optional _dir) map)))
+              (with-temp-buffer
+                (setq default-directory city)
+                (use-local-map keymap)
+                (setq before (current-local-map))
+                (gascity-beads-completion-install (current-buffer))
+                (should (eq (current-local-map) before))
+                (should (eq (current-local-map) keymap))
+                (should (eq beads-completion-table-function
+                            #'gascity-beads-completion-table))
+                (should (memq #'beads-completion-at-point
+                              completion-at-point-functions))))))
+      (delete-directory city t))))
+
+(ert-deftest gascity-test-beads-completion-clear-restores-default ()
+  "The clear path restores beads.el's default and removes the CAPF.
+It also empties the registry and both caches (plan §10, REQ-009)."
+  (require 'beads-completion nil t)
+  (skip-unless (and (boundp 'beads-completion-table-function)
+                    (fboundp 'beads-completion-at-point)))
+  (let ((city (gascity-beads-completion-test--make-city)))
+    (unwind-protect
+        (gascity-beads-completion-test--with-wiring
+          (let ((map (gascity-beads-completion-test--warm-city-map city)))
+            (cl-letf (((symbol-function 'gascity-beads-eldoc-map)
+                       (lambda (&optional _dir) map)))
+              (with-temp-buffer
+                (setq default-directory city)
+                (gascity-beads-completion-install (current-buffer))
+                (gascity-beads-completion-test--put
+                 (gascity-beads-completion-test--entry
+                  (gascity-context-city-root city) "/store/rig/"
+                  (list (gascity-beads-completion-test--issue
+                         "aa-1" "One"))))
+                (gascity-beads-completion-clear)
+                (should (eq beads-completion-table-function
+                            (default-value 'beads-completion-table-function)))
+                (should-not (memq #'beads-completion-at-point
+                                  completion-at-point-functions))
+                (should (= 0 (hash-table-count
+                              gascity-beads-completion--buffers)))
+                (should (= 0 (hash-table-count
+                              gascity-beads-completion--entries)))
+                (should (= 0 (hash-table-count
+                              gascity-beads-completion--origins)))))))
+      (delete-directory city t))))
 
 ;;; Non-blocking
 
