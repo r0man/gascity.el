@@ -16,9 +16,11 @@
 ;;
 ;; It deliberately implements no matcher, annotator, grouper, sorter, or
 ;; completion style: beads.el owns every one of those decisions
-;; (`beads-completion-issue-table-from', the be-4jmyf contract).  The
-;; prefix gate and the completion table are a later work item; this
-;; module stops at the cache, the scheduler reads, and the merge.
+;; (`beads-completion-issue-table-from', the be-4jmyf contract).  This
+;; module adds only the allowed-prefix gate and the completion table that
+;; wraps beads.el's, so an id-shaped token is answered for the whole city
+;; while every matching, annotation, grouping, and sorting decision stays
+;; in beads.el (REQ-003, plan §5, §9).
 ;;
 ;; Reads go through `gascity-store-fetch' with `:dir' a store directory
 ;; from the city map, so they run on the city's host, join an in-flight
@@ -55,6 +57,8 @@
 (require 'gascity-beads-eldoc)
 
 (declare-function gascity--log "gascity")
+;; Soft dependency: an older installed beads.el must still load this file.
+(declare-function beads-completion-issue-table-from "beads-completion" (issues))
 
 ;;; Options
 
@@ -355,6 +359,76 @@ REQ-007)."
                  (cdr pair)
                  gascity-beads-completion--origins))
       (mapcar #'car pairs))))
+
+;;; Allowed-prefix gate
+
+(defun gascity-beads-completion--allowed-string-p (map string)
+  "Return non-nil when STRING is a token this city's table may answer for.
+MAP is the city's prefix -> store map and STRING the CAPF token.  A nil
+MAP answers nil before any prefix or store is consulted: the cold-map
+path has already started the one asynchronous map fill.
+
+A hyphenated STRING is an id attempt: the text before its first hyphen
+must be one of the map's real prefixes, so an unknown `zz-' token never
+starts a city-wide lookup (REQ-006).  A bare STRING passes when some map
+prefix starts with it (a known prefix still being typed).  Otherwise the
+token is a title-match attempt and passes only when
+`gascity-beads-completion-title-match' is non-nil.
+
+This is scoping, not matching: only the map is read here, never a store,
+and a passed token is handed to beads.el unchanged (plan §5)."
+  (when (and map (stringp string))
+    (let ((prefixes (gascity-beads-eldoc--map-prefixes map)))
+      (cond
+       ((string-match "-" string)
+        (member (substring string 0 (string-match "-" string)) prefixes))
+       ((cl-some (lambda (prefix) (string-prefix-p string prefix)) prefixes)
+        t)
+       (t gascity-beads-completion-title-match)))))
+
+;;; The completion table
+
+(defun gascity-beads-completion--table (issues)
+  "Return beads.el's issue table over ISSUES, or nil without the API."
+  (and (gascity-beads-completion-prerequisite-ok-p)
+       (beads-completion-issue-table-from issues)))
+
+(defun gascity-beads-completion-table ()
+  "Return a city-wide completion table over the current buffer's city.
+The map comes from `gascity-beads-eldoc--buffer-map', the same snapshot
+rule the eldoc installer and `C-c b' use, so an attach buffer pinned to
+an out-of-city worktree still answers for its captured city.  Issues
+come from `gascity-beads-completion--issues' (city store and rig stores
+merged); beads.el's `beads-completion-issue-table-from' owns the
+candidates, properties, metadata, group, and sort (REQ-001, REQ-003).
+
+The returned function delegates `metadata' to beads.el even while cold,
+applies `gascity-beads-completion--allowed-string-p' to candidate
+actions only, and answers an empty table (`complete-with-action' over
+nil) when the gate rejects or beads.el's API is missing.  Issues are
+resolved on the first accepted candidate action, after the gate, so a
+rejected token starts no store read; the table is rebuilt per
+invocation and nothing here waits, falls back synchronously, or sets a
+timer (plan §9)."
+  (let ((map (gascity-beads-eldoc--buffer-map))
+        (table 'unset))
+    (lambda (string pred action)
+      (cond
+       ((not (gascity-beads-completion-prerequisite-ok-p))
+        (complete-with-action action nil string pred))
+       ((eq action 'metadata)
+        ;; Completion UIs must see beads.el's category, annotation,
+        ;; group, and style functions even when no issue is cached yet.
+        (funcall (gascity-beads-completion--table nil) string pred action))
+       ((not (gascity-beads-completion--allowed-string-p map string))
+        (complete-with-action action nil string pred))
+       (t
+        (when (eq table 'unset)
+          (setq table (gascity-beads-completion--table
+                       (and map (gascity-beads-completion--issues map)))))
+        (if table
+            (funcall table string pred action)
+          (complete-with-action action nil string pred)))))))
 
 (provide 'gascity-beads-completion)
 ;;; gascity-beads-completion.el ends here

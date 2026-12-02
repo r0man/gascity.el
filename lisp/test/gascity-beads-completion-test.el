@@ -13,9 +13,9 @@
 ;;
 ;; The store boundary is stubbed: `gascity-store-fetch' and
 ;; `gascity-store-get' are replaced per test so callbacks are fired by hand
-;; and no live city or `bd' is ever touched.  The prefix gate, the
-;; completion table, buffer wiring, and invalidation hooks belong to later
-;; work items and are not exercised here.
+;; and no live city or `bd' is ever touched.  WI-2 adds the allowed-prefix
+;; gate and the completion table (plan §5, §9); buffer wiring and
+;; invalidation hooks belong to later work items and are not exercised here.
 
 ;;; Code:
 
@@ -32,6 +32,14 @@
    :scope (or scope "test-scope")
    :city "/test-city/"
    :fetched-at 1.0))
+
+(defun gascity-beads-completion-test--map-with-prefixes (&rest prefixes)
+  "Return a warm city map whose real prefixes are PREFIXES."
+  (gascity-beads-eldoc--map-create
+   :scope "test-scope"
+   :city "/test-city/"
+   :fetched-at 1.0
+   :prefixes prefixes))
 
 (defun gascity-beads-completion-test--issue (id title &optional status priority)
   "Return a decoded `beads-issue' with ID, TITLE, STATUS and PRIORITY."
@@ -348,6 +356,118 @@ not only the callback — is authoritative (plan §6)."
   (gascity-beads-completion-clear-cache)
   (should (= 0 (hash-table-count gascity-beads-completion--entries)))
   (should (= 0 (hash-table-count gascity-beads-completion--origins))))
+
+;;; Prefix gate and completion table (plan §5, §9)
+
+(ert-deftest gascity-test-beads-completion-prefix-gate ()
+  "Only known id prefixes and documented title words pass (REQ-006, §5)."
+  (let ((map (gascity-beads-completion-test--map-with-prefixes "aa" "bb")))
+    ;; A hyphenated token passes for a real prefix and only for one.
+    (should (gascity-beads-completion--allowed-string-p map "aa-1"))
+    (should (gascity-beads-completion--allowed-string-p map "bb-"))
+    (should-not (gascity-beads-completion--allowed-string-p map "zz-1"))
+    (should-not (gascity-beads-completion--allowed-string-p map "-aa"))
+    ;; A bare token passes while it is still a prefix of a known prefix.
+    (should (gascity-beads-completion--allowed-string-p map "a"))
+    (should (gascity-beads-completion--allowed-string-p map "bb"))
+    (let ((gascity-beads-completion-title-match nil))
+      ;; A bare non-prefix is a title attempt: rejected when disabled.
+      (should-not (gascity-beads-completion--allowed-string-p map "c"))
+      (should-not (gascity-beads-completion--allowed-string-p map "widget")))
+    ;; With the default option a bare title word passes to beads.el.
+    (should (gascity-beads-completion--allowed-string-p map "widget"))
+    ;; No map, no answer, regardless of the token.
+    (should-not (gascity-beads-completion--allowed-string-p nil "aa-1"))))
+
+(ert-deftest gascity-test-beads-completion-table-gates-before-reading ()
+  "A rejected token yields an empty table and starts no store read.
+An accepted one answers from the merged cache without a second read
+(plan §5, verification 6)."
+  (gascity-beads-completion-clear-cache)
+  (let* ((scope "test-scope")
+         (store (gascity-remote-canonical-dir "/store/city/"))
+         (map (gascity-beads-completion-test--map-with-prefixes "aa" "bb")))
+    (gascity-beads-completion-test--put
+     (gascity-beads-completion-test--entry
+      scope store (list (gascity-beads-completion-test--issue "aa-1" "One"))))
+    (gascity-beads-completion-test--with-store (list store) fetches
+      (cl-letf (((symbol-function 'gascity-beads-eldoc--buffer-map)
+                 (lambda (&optional _) map)))
+        (let ((table (gascity-beads-completion-table)))
+          ;; Unknown hyphenated prefix: empty, and no read was scheduled.
+          (should-not (all-completions "zz-1" table))
+          (should-not (all-completions "cc" table))
+          (should-not fetches)
+          ;; Known prefix and partial prefix answer from the fresh cache.
+          (should (equal (all-completions "aa" table) '("aa-1")))
+          (should (equal (all-completions "a" table) '("aa-1")))
+          (should-not fetches))))))
+
+(ert-deftest gascity-test-beads-completion-table-metadata-cold ()
+  "Metadata is beads.el's even with a cold map, and reads nothing (§9)."
+  (let (calls)
+    (cl-letf (((symbol-function 'gascity-beads-eldoc--buffer-map)
+               (lambda (&optional _) nil))
+              ((symbol-function 'gascity-beads-completion--issues)
+               (lambda (_map) (push 'issues calls) nil))
+              ((symbol-function 'gascity-store-fetch)
+               (lambda (&rest _) (push 'read calls) nil))
+              ((symbol-function 'gascity-beads-eldoc-map)
+               (lambda (&optional _) (push 'fill calls) nil)))
+      (let ((table (gascity-beads-completion-table)))
+        ;; The category and its functions are delegated unchanged.
+        (let ((meta (completion-metadata "" table nil))
+              (expected (completion-metadata
+                         "" (beads-completion-issue-table-from nil) nil)))
+          (should (eq (alist-get 'category meta) 'beads-issue))
+          (should (functionp (alist-get 'annotation-function meta)))
+          (should (functionp (alist-get 'group-function meta)))
+          (should (equal meta expected)))
+        ;; No candidate is offered and no store read is started.
+        (should-not (all-completions "aa" table))
+        (should-not calls)))))
+
+(ert-deftest gascity-test-beads-completion-table-title-match ()
+  "A bare title word reaches beads.el's title matcher when enabled (§5)."
+  (gascity-beads-completion-clear-cache)
+  (let* ((scope "test-scope")
+         (store (gascity-remote-canonical-dir "/store/city/"))
+         (map (gascity-beads-completion-test--map-with-prefixes "aa")))
+    (gascity-beads-completion-test--put
+     (gascity-beads-completion-test--entry
+      scope store (list (gascity-beads-completion-test--issue "aa-1" "Widget"))))
+    (gascity-beads-completion-test--with-store (list store) _fetches
+      (cl-letf (((symbol-function 'gascity-beads-eldoc--buffer-map)
+                 (lambda (&optional _) map)))
+        ;; beads.el's style owns the title match; gascity only scopes.
+        (let ((completion-styles '(beads-issue-title)))
+          (should (member "aa-1"
+                          (completion-all-completions
+                           "Widget" (gascity-beads-completion-table) nil
+                           (length "Widget")))))
+        ;; With the option nil a bare title word is rejected outright.
+        (let ((gascity-beads-completion-title-match nil))
+          (should-not (all-completions
+                       "Widget" (gascity-beads-completion-table))))))))
+
+(ert-deftest gascity-test-beads-completion-table-no-synchronous-spawn ()
+  "Building and invoking the table never calls the synchronous boundary.
+Only `gascity-store-fetch' may schedule a read (plan §6, §9)."
+  (gascity-beads-completion-clear-cache)
+  (let* ((store (gascity-remote-canonical-dir "/store/city/"))
+         (map (gascity-beads-completion-test--map-with-prefixes "aa"))
+         sync-calls)
+    (gascity-beads-completion-test--with-store (list store) _fetches
+      (cl-letf (((symbol-function 'gascity-reader-read)
+                 (lambda (&rest _) (push 'reader-read sync-calls) nil))
+                ((symbol-function 'process-file)
+                 (lambda (&rest _) (push 'process-file sync-calls) nil))
+                ((symbol-function 'gascity-beads-eldoc--buffer-map)
+                 (lambda (&optional _) map)))
+        (let ((table (gascity-beads-completion-table)))
+          (funcall table "" nil 'metadata)
+          (all-completions "aa" table)
+          (should-not sync-calls))))))
 
 ;;; Non-blocking
 
