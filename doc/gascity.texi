@@ -5479,6 +5479,42 @@ Seconds to wait after a failed fill of a city's bead-id map before
 retrying (default 60); a warm map keeps serving its last good payload.
 @end defopt
 
+@subheading Bead-id completion
+
+@vindex gascity-beads-completion-enabled
+@defopt gascity-beads-completion-enabled
+When non-@code{nil} (default), gascity-owned buffers complete bead ids
+against the city store and every rig store the city's bead-id map knows.
+@code{nil} removes the completion wiring; it never changes beads.el's
+global completion mode.
+@end defopt
+
+@vindex gascity-beads-completion-title-match
+@defopt gascity-beads-completion-title-match
+When non-@code{nil} (default), a bare token without a hyphen also matches
+bead titles through beads.el's title matcher; @code{nil} makes the gate
+strict-prefix-only.  Candidates always come from the city map's stores
+and never from an ambient store.
+@end defopt
+
+@vindex gascity-beads-completion-ttl
+@defopt gascity-beads-completion-ttl
+Seconds a per-store completion issue cache stays fresh (default 300).
+Past it candidates are still served while one asynchronous refresh runs.
+@end defopt
+
+@vindex gascity-beads-completion-refill-min-interval
+@defopt gascity-beads-completion-refill-min-interval
+Minimum seconds between two event-driven completion cache refreshes
+(default 30).
+@end defopt
+
+@vindex gascity-beads-completion-retry-delay
+@defopt gascity-beads-completion-retry-delay
+Seconds after a failed store read before completion retries it (default
+60); the store's last good payload keeps serving meanwhile.
+@end defopt
+
 @section Context overrides
 
 @vindex gascity-context-city

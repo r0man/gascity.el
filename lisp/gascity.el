@@ -66,6 +66,7 @@
 (require 'gascity-live)
 (require 'gascity-section)
 (require 'gascity-beads-eldoc)
+(require 'gascity-beads-completion)
 (require 'gascity-tabulated)
 (require 'gascity-status)
 (require 'gascity-action)
