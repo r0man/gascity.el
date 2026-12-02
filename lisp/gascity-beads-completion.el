@@ -213,8 +213,10 @@ ambient `default-directory' is consulted (REQ-006)."
   '("bd" "list" "--all" "-n" "0" "--brief")
   "The per-store read behind one completion cache entry.
 `--all' includes closed beads, matching beads.el's single-store
-completion behavior; `--brief' keeps the payload small because
-completion needs only id, title, status, priority, and issue type.")
+completion behavior.  `--brief' trims the human-readable table only;
+under the reader's appended `--json' the payload is the full bead
+record list, so a large city's first fill reads megabytes per store.
+`gascity-beads-completion-enabled' is the documented opt-out.")
 
 (defun gascity-beads-completion--expired-p (entry)
   "Return non-nil when ENTRY is past `gascity-beads-completion-ttl'."

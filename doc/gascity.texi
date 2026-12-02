@@ -1192,7 +1192,14 @@ lookup.
 
 Each store's bead list is read once, asynchronously, with one
 @command{bd list --all -n 0 --brief} on the city's host, and cached for
-@code{gascity-beads-completion-ttl} seconds (default 300).  An expired
+@code{gascity-beads-completion-ttl} seconds (default 300).  The
+@option{--json} the reader appends returns full bead records, so
+@option{--brief} does not shrink the transferred payload: the first
+fill of a large city reads several megabytes per store (about 16@t{MB}
+for the three local stores of the development city).  The feature is on
+by default because the read is asynchronous and cached; set
+@code{gascity-beads-completion-enabled} to @code{nil} if that cost is
+unacceptable for a slow remote city.  An expired
 entry keeps serving its last good candidates while one refresh runs; a
 live @samp{bd} event marks the city's entries stale, and a refresh is
 not repeated within @code{gascity-beads-completion-refill-min-interval}
