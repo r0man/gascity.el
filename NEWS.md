@@ -4,6 +4,26 @@ User-visible and API-breaking changes, newest first.
 
 ## Unreleased
 
+### City-wide bead-id completion
+
+`M-TAB` on a partial bead id in a gascity buffer now completes against
+the city root store and every rig store the city's bead-id map knows,
+so an id owned by another rig is offered from the view you are in
+(vui views, tabulated lists, agent/session detail, mail compose).
+Candidates, annotations, grouping and sorting stay beads.el's; gascity
+caches one asynchronous `bd list --all --brief` per store with a TTL,
+stale-while-revalidate and live-event invalidation, and never queries
+the ambient store.  A bare word still matches titles through
+beads.el's `beads-issue-title` style; a hyphenated token must start
+with a known city prefix, and `gascity-beads-completion-title-match`
+nil makes the gate strict-prefix-only.  A tmux attach buffer gets the
+same table and completion function without changing the terminal's
+keys: complete from the backend's copy/edit mode.  Requires beads.el
+with `beads-completion-issue-table-from` and
+`beads-completion-table-function` (`be-4jmyf`);
+`gascity-beads-completion-enabled`, `-ttl`, `-title-match`,
+`-refill-min-interval` and `-retry-delay` tune it (ga-64qi9).
+
 ### The run detail leads with the deliverable
 
 The run detail now opens with the source business bead's title and the

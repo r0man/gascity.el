@@ -204,6 +204,10 @@ filterable.
 wake, drain, sling and more, run on the object under point in the
 background and reported in the echo area.
 @item
+@strong{Bead-id completion} (@pxref{Bead-id completion}) --- @kbd{M-TAB}
+completes a partial bead id against the city's own store and every rig
+store, in every gascity buffer.
+@item
 @strong{Remote cities} (@pxref{Remote Cities}) --- every view works
 the same on a city opened over TRAMP.
 @end itemize
@@ -859,6 +863,7 @@ to its view.
 * Filter menus::          @kbd{/} and its letters.
 * Visual language::       Glyphs, times and section states.
 * Objects at point::      What an action acts on.
+* Bead-id completion::    M-TAB completes an id across the whole city.
 * Lists::                 Pagination, sorting, the detail window.
 @end menu
 
@@ -1130,6 +1135,110 @@ an agent, then a bead id, then the current list row, then the buffer's
 subject (the agent a detail view is @emph{about}).  This is why an action
 key works whether point is on a specific row or anywhere in a detail view
 that has a single subject.
+
+@node Bead-id completion
+@section Bead-id completion
+@cindex bead completion
+@cindex completion-at-point, bead ids
+@cindex city-wide completion
+@kindex M-TAB
+@kindex C-M-i
+@findex completion-at-point
+@fnindex gascity-beads-completion-table
+
+Every gascity buffer can complete a partial bead id against the whole
+city.  Type at least two characters of an id --- an id starts with a
+letter and may contain letters, digits, dots, underscores and hyphens
+--- and press @kbd{M-TAB} (@code{completion-at-point}, also @kbd{C-M-i}).
+The candidates are the city root's own store plus every rig store the
+city's bead-id prefix map knows, so an id owned by another rig is
+offered from the buffer you are already in.  Closed beads are included,
+as beads.el's own completion includes them.
+
+This works in the vui views (the cockpit, the rig dashboard, run and
+agent detail, Health), the tabulated lists (rigs, sessions, convoys,
+orders, mail and Dolt), agent and session detail, the mail compose
+buffer, and a gascity @command{tmux} attach buffer.  gascity adds no
+completion outside its own buffers and never enables beads.el's global
+@code{beads-completion-mode}.
+
+The feature composes beads.el rather than replacing it: beads.el's
+@code{beads-completion-issue-table-from} builds the table, so the
+candidates, annotations, grouping and status-then-priority sorting are
+beads.el's, and so is the @code{beads-issue-title} completion style.
+Two stores that carry the same id contribute one candidate, and the
+city store's issue wins.
+
+@subsection Matching titles as well as ids
+@vindex gascity-beads-completion-title-match
+
+A token without a hyphen that is not yet a known prefix is offered to
+beads.el's @code{beads-issue-title} matcher, so typing a word from a
+bead title completes it just as it does in beads.el.  A hyphenated
+token is treated as an id attempt: the text before its first hyphen
+must be a prefix the city's map knows (for example @samp{ga-} or a
+rig's own prefix).  An unknown prefix such as @samp{zz-} starts no
+lookup at all.  Set @code{gascity-beads-completion-title-match} to
+@code{nil} to make the gate strict-prefix-only: only an id-shaped token
+whose prefix the city knows, or a partial known prefix, triggers a
+lookup.
+
+@subsection Refresh, delays and switching it off
+@vindex gascity-beads-completion-enabled
+@vindex gascity-beads-completion-ttl
+@vindex gascity-beads-completion-refill-min-interval
+@vindex gascity-beads-completion-retry-delay
+@fnindex gascity-beads-completion-clear
+
+Each store's bead list is read once, asynchronously, with one
+@command{bd list --all -n 0 --brief} on the city's host, and cached for
+@code{gascity-beads-completion-ttl} seconds (default 300).  An expired
+entry keeps serving its last good candidates while one refresh runs; a
+live @samp{bd} event marks the city's entries stale, and a refresh is
+not repeated within @code{gascity-beads-completion-refill-min-interval}
+seconds (default 30) of a successful read.  A failed store keeps its
+last good candidates and is retried after
+@code{gascity-beads-completion-retry-delay} seconds (default 60); one
+failing store never hides another store's candidates, and a remote
+city's stores are read on the remote host.
+
+Completion never queries the @dfn{ambient} store of the buffer's
+@code{default-directory}: only the stores named by the city's map are
+read.  On a cold start the first invocation can therefore come back
+empty while the city map and the per-store lists fill in the
+background; invoke it again a moment later.  Outside a city nothing is
+installed and beads.el's behavior is untouched.
+
+Set @code{gascity-beads-completion-enabled} to @code{nil} to keep the
+wiring out of gascity buffers from the start.  In a running session,
+@kbd{M-x gascity-beads-completion-clear} restores beads.el's default
+table function in the buffers gascity wired, removes the completion
+function from them, and drops the cache.  Neither switch touches
+beads.el's global completion mode.
+
+@subsection In a terminal buffer
+@cindex terminal, bead completion
+@cindex copy mode, completion
+
+The attach buffer gets the same table and completion function, but
+no key is bound and no live-terminal keymap is changed: ordinary keys
+and @command{tmux} shortcuts reach the agent's pty unchanged.  Invoke
+completion from the backend's copy or edit mode instead ---
+@code{vterm-copy-mode} (@kbd{C-c C-t} in vterm), @code{eat-copy-mode},
+or @code{term-line-mode} --- and press @kbd{M-TAB} there (the attach
+commands are in @ref{Actions}).
+
+@subsection Prerequisite
+@cindex beads.el prerequisite
+
+The feature needs a beads.el that provides the
+@code{beads-completion-issue-table-from} table constructor and the
+buffer-local @code{beads-completion-table-function} indirection
+(@samp{be-4jmyf}).  With an older beads.el the package still loads,
+but nothing is installed and
+@code{gascity-beads-completion-prerequisite-ok-p} returns @code{nil}.
+The four options above are listed with their defaults in
+@ref{Customization and Theming}.
 
 @node Lists
 @section Lists: pagination, sorting, detail
@@ -3753,6 +3862,7 @@ entry.  On the reporting backends the wheel extension is never
 installed, so their native passthrough is untouched.
 
 @cindex bead at point, terminal
+@cindex bead completion, terminal
 @fnindex gascity-bead-show-at-point
 Agent transcripts are full of bead ids.  Put point on one --- the
 backend's own copy mode, @kbd{C-c C-t} in vterm, frees point from the
@@ -3761,7 +3871,9 @@ terminal cursor --- and Eldoc shows the bead's status and title
 to the rig owning the id's prefix), while @kbd{C-c b}
 (@code{gascity-bead-show-at-point}) opens it in beads.el's detail view.
 The same command works in any text buffer, a shell or a mail body
-included.
+included.  The same copy mode is also where @kbd{M-TAB} completes a
+partial bead id across the city (@pxref{Bead-id completion}); the live
+pane's own keys are never touched.
 
 These keys only reach tmux because gascity suppresses the global minor
 modes named in @code{gascity-terminal-unshadow-minor-modes} inside its
