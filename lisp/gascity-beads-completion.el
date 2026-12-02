@@ -213,8 +213,10 @@ ambient `default-directory' is consulted (REQ-006)."
   '("bd" "list" "--all" "-n" "0" "--brief")
   "The per-store read behind one completion cache entry.
 `--all' includes closed beads, matching beads.el's single-store
-completion behavior; `--brief' keeps the payload small because
-completion needs only id, title, status, priority, and issue type.")
+completion behavior.  `--brief' trims the human-readable table only;
+under the reader's appended `--json' the payload is the full bead
+record list, so a large city's first fill reads megabytes per store.
+`gascity-beads-completion-enabled' is the documented opt-out.")
 
 (defun gascity-beads-completion--expired-p (entry)
   "Return non-nil when ENTRY is past `gascity-beads-completion-ttl'."
@@ -538,6 +540,23 @@ Weakly keyed by buffer, so a killed buffer is forgotten without a
 prune pass; `gascity-beads-completion-clear' walks it to unapply the
 wiring from the live ones.")
 
+(defun gascity-beads-completion--buffers-go-cold ()
+  "Reset every installed buffer's captured map so the next lookup is live.
+Runs after `gascity-beads-eldoc-clear-cache' dropped every city map: the
+buffer-local `gascity-beads-completion--map' captured at install would
+otherwise keep answering from a map the clear discarded (plan §7,
+REQ-007).  The captured scope is permanent-local, so `--buffer-map'
+falls through to `gascity-beads-completion--map-for-scope' and adopts the
+fresh map as soon as the fill lands.  Buffers gascity does not own have
+no captured scope and are left alone."
+  (maphash
+   (lambda (buffer _)
+     (when (buffer-live-p buffer)
+       (with-current-buffer buffer
+         (when gascity-beads-completion--scope
+           (setq gascity-beads-completion--map nil)))))
+   gascity-beads-completion--buffers))
+
 (defun gascity-beads-completion--map-for-scope (scope)
   "Return the warm city map for SCOPE, or nil while it is cold.
 Reads the landed map table directly: this is the captured-city lookup
@@ -667,6 +686,11 @@ never enables or disables beads.el's global completion mode."
 ;; entries it named must not answer from it (plan §7, REQ-007).
 (add-hook 'gascity-beads-eldoc-clear-cache-functions
           #'gascity-beads-completion-clear-cache)
+
+;; The install-time snapshot captured the dropped map, so each buffer must
+;; fall back to the live table before the fresh fill lands (plan §7).
+(add-hook 'gascity-beads-eldoc-clear-cache-functions
+          #'gascity-beads-completion--buffers-go-cold)
 
 (provide 'gascity-beads-completion)
 ;;; gascity-beads-completion.el ends here
