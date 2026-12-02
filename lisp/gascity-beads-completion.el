@@ -33,13 +33,27 @@
 ;; its last good issues while one refresh runs, a failed store keeps its
 ;; last good issues and backs off for `gascity-beads-completion-retry-delay',
 ;; and one failing store never hides another store's candidates
-;; (REQ-001, REQ-002, REQ-005).
+;; (REQ-001, REQ-002, REQ-005).  A `bd' live-invalidation batch marks
+;; the city's entries stale (bounded by
+;; `gascity-beads-completion-refill-min-interval'), and dropping the
+;; city prefix map drops the entries through
+;; `gascity-beads-eldoc-clear-cache-functions' (plan §7).  A read that
+;; an unreachable host never answers is reconciled from the store
+;; snapshot on the next request instead of wedging the entry in
+;; `fetching' forever (plan §6).
 ;;
 ;; Cache keys include the city scope and the canonical store directory,
 ;; so a local city and the same directory over TRAMP — and two remote
 ;; cities on one host — never share candidates (REQ-007).  The same scope
 ;; is part of the origin table's key, so duplicate ids in different
 ;; cities cannot overwrite one another's origin.
+;;
+;; Invalidation is event-driven, never polled: `bd' (or resumed `all')
+;; batches on `gascity-live-invalidate-functions' mark the city's entries
+;; stale, and an explicit clear of the prefix map drops them.  The next
+;; completion request adopts a newer store snapshot, reconciles a read
+;; the offline path never answered, or starts one bounded refresh while
+;; the last good issues keep serving (plan §6, §7; REQ-002, REQ-005).
 ;;
 ;; The install path (plan §10, §11) is `gascity-beads-completion-install':
 ;; it captures the city scope and this module's own map snapshot in
@@ -61,6 +75,7 @@
 (require 'beads-completion nil t)
 (require 'gascity-context)
 (require 'gascity-domain)
+(require 'gascity-live)
 (require 'gascity-remote)
 (require 'gascity-section)
 (require 'gascity-store)
@@ -207,11 +222,22 @@ completion needs only id, title, status, priority, and issue type.")
     (> (- (float-time) fetched) gascity-beads-completion-ttl)))
 
 (defun gascity-beads-completion--too-soon-p (entry)
-  "Return non-nil when ENTRY's last failure is too recent for a retry."
-  (let ((failed (gascity-beads-completion--entry-failed-at entry)))
-    (and failed
-         (> failed 0)
-         (< (- (float-time) failed) gascity-beads-completion-retry-delay))))
+  "Return non-nil when ENTRY must not start another read yet.
+A failed read waits `gascity-beads-completion-retry-delay'.  A good
+read is not repeated within `gascity-beads-completion-refill-min-interval'
+unless the entry is past `gascity-beads-completion-ttl'.  That interval
+is what bounds a live-invalidation burst: the event only marks entries
+stale, and this predicate keeps the following requests from re-reading
+them on every batch (REQ-005, plan §7)."
+  (let ((now (float-time))
+        (failed (gascity-beads-completion--entry-failed-at entry))
+        (fetched (gascity-beads-completion--entry-fetched-at entry)))
+    (or (and failed
+             (> failed 0)
+             (< (- now failed) gascity-beads-completion-retry-delay))
+        (and fetched
+             (not (gascity-beads-completion--expired-p entry))
+             (< (- now fetched) gascity-beads-completion-refill-min-interval)))))
 
 (defun gascity-beads-completion--land (entry payload)
   "Decode PAYLOAD into ENTRY and mark it fresh.
@@ -259,6 +285,44 @@ the previous issues and blocks a retry for
      (lambda (err) (gascity-beads-completion--fail entry err))
      :dir (gascity-beads-completion--entry-store entry))
     entry))
+
+;;; Invalidation
+
+(defun gascity-beads-completion--entries-of (root)
+  "Return the entries of ROOT's city, or every entry when ROOT is nil.
+Scopes are city roots keyed by `gascity-context-scope-key'; they are
+compared canonically with `gascity-remote-canonical-dir', so
+\"/ssh:host:/c/\" and \"/ssh:host:/c\" name one city.  An empty scope is
+never canonicalized: `expand-file-name' would turn it into the current
+`default-directory' and match an unrelated city."
+  (let ((want (and root (gascity-remote-canonical-dir root)))
+        entries)
+    (maphash
+     (lambda (_key entry)
+       (let ((scope (gascity-beads-completion--entry-scope entry)))
+         (when (or (null want)
+                   (and (stringp scope)
+                        (not (string-empty-p scope))
+                        (equal want
+                               (gascity-remote-canonical-dir scope))))
+           (push entry entries))))
+     gascity-beads-completion--entries)
+    (nreverse entries)))
+
+(defun gascity-beads-completion--invalidate (root kinds &optional _types)
+  "Mark ROOT's completion cache entries stale after a live batch.
+Registered on `gascity-live-invalidate-functions', which calls it with
+\(ROOT KINDS TYPES).  Only KINDS `all' (a resume) or containing `bd' can
+change a store's bead list; session, agent, mail and order batches are
+ignored.  The stale entries keep serving their last good issues and the
+next completion request refreshes them through
+`gascity-beads-completion--prepare' — at most once per
+`gascity-beads-completion-refill-min-interval' per store, so a busy
+stream never turns completion into a poll (REQ-005, plan §7).  ROOT nil
+means every city."
+  (when (or (eq kinds 'all) (memq 'bd kinds))
+    (dolist (entry (gascity-beads-completion--entries-of root))
+      (setf (gascity-beads-completion--entry-stale entry) t))))
 
 ;;; Snapshot synchronization
 
@@ -593,6 +657,16 @@ never enables or disables beads.el's global completion mode."
 
 ;; Major-mode setup must not lose the wiring.
 (add-hook 'after-change-major-mode-hook #'gascity-beads-completion--reinstall)
+
+;; A `bd' batch (or a resumed `all') can change every store's bead list;
+;; the entries are marked stale and refreshed by the next request.
+(add-hook 'gascity-live-invalidate-functions
+          #'gascity-beads-completion--invalidate)
+
+;; An explicit clear drops the prefix to store map, so the completion
+;; entries it named must not answer from it (plan §7, REQ-007).
+(add-hook 'gascity-beads-eldoc-clear-cache-functions
+          #'gascity-beads-completion-clear-cache)
 
 (provide 'gascity-beads-completion)
 ;;; gascity-beads-completion.el ends here

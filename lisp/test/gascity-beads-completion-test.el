@@ -16,7 +16,8 @@
 ;; and no live city or `bd' is ever touched.  WI-2 adds the allowed-prefix
 ;; gate and the completion table (plan §5, §9); WI-3 adds the buffer and
 ;; terminal install path and the clear/disable escape hatch (plan §10,
-;; §11).  Invalidation hooks belong to the next work item.
+;; §11); WI-4 adds the live-invalidation and clear hooks, the bounded
+;; refill interval, and the remote isolation proof (plan §6, §7, §11).
 
 ;;; Code:
 
@@ -291,6 +292,145 @@ not only the callback — is authoritative (plan §6)."
     ;; The just-recorded failure blocks the refresh this pass would
     ;; otherwise have started (the entry is expired).
     (should-not fetches)))
+
+;;; Live invalidation and remote isolation (plan §6, §7, §11)
+
+(ert-deftest gascity-test-beads-completion-live-hooks-registered ()
+  "The module registers on the live and clear-cache hooks (plan §7).
+Invalidation is event-driven; there is no timer and no poll."
+  (should (memq #'gascity-beads-completion--invalidate
+                gascity-live-invalidate-functions))
+  (should (memq #'gascity-beads-completion-clear-cache
+                gascity-beads-eldoc-clear-cache-functions)))
+
+(ert-deftest gascity-test-beads-completion-live-invalidation-marks-stale ()
+  "A `bd' batch marks the city's entries stale, other kinds do not.
+The stale entry keeps serving; its refresh waits for
+`gascity-beads-completion-refill-min-interval' and then runs exactly
+once (plan §7, REQ-005)."
+  (gascity-beads-completion-clear-cache)
+  (let* ((city (gascity-beads-completion-test--make-city))
+         (other-city (gascity-beads-completion-test--make-city))
+         (store (gascity-remote-canonical-dir (concat city "store/")))
+         (entry (gascity-beads-completion-test--put
+                 (gascity-beads-completion-test--entry
+                  city store
+                  (list (gascity-beads-completion-test--issue "aa-1" "One")))))
+         (other (gascity-beads-completion-test--put
+                 (gascity-beads-completion-test--entry
+                  other-city store
+                  (list (gascity-beads-completion-test--issue "bb-1" "Two"))))))
+    (unwind-protect
+        (progn
+          (gascity-beads-completion--invalidate
+           city '(session agent) '("session.woke"))
+          (should-not (gascity-beads-completion--entry-stale entry))
+          (gascity-beads-completion--invalidate city '(bd) '("bead.updated"))
+          (should (gascity-beads-completion--entry-stale entry))
+          (should-not (gascity-beads-completion--entry-stale other))
+          (gascity-beads-completion--invalidate other-city 'all)
+          (should (gascity-beads-completion--entry-stale other))
+          ;; The just-fetched entry is not re-read immediately.
+          (let ((map (gascity-beads-completion-test--map city)))
+            (gascity-beads-completion-test--with-store (list store) fetches
+              (should (equal (gascity-beads-completion-test--ids
+                              (gascity-beads-completion--issues map))
+                             '("aa-1")))
+              (should-not fetches)
+              ;; Past the interval, the next request starts one read; a
+              ;; second request while it is in flight starts none.
+              (setf (gascity-beads-completion--entry-fetched-at entry)
+                    (- (float-time)
+                       (+ gascity-beads-completion-refill-min-interval 1)))
+              (should (equal (gascity-beads-completion-test--ids
+                              (gascity-beads-completion--issues map))
+                             '("aa-1")))
+              (should (= 1 (length fetches)))
+              (gascity-beads-completion--issues map)
+              (should (= 1 (length fetches))))))
+      (delete-directory city t)
+      (delete-directory other-city t))))
+
+(ert-deftest gascity-test-beads-completion-eldoc-clear-drops-entries ()
+  "An explicit prefix-map clear drops the completion cache (plan §7).
+Nothing may answer from a map the clear dropped (REQ-007)."
+  (gascity-beads-completion-clear-cache)
+  (gascity-beads-completion-test--put
+   (gascity-beads-completion-test--entry
+    "s" "/store/city/"
+    (list (gascity-beads-completion-test--issue "aa-1" "One"))))
+  (puthash (cons "s" "aa-1") "/store/city/"
+           gascity-beads-completion--origins)
+  (gascity-beads-eldoc-clear-cache)
+  (should (= 0 (hash-table-count gascity-beads-completion--entries)))
+  (should (= 0 (hash-table-count gascity-beads-completion--origins))))
+
+(ert-deftest gascity-test-beads-completion-remote-isolation ()
+  "A local and a remote scope never share entries or origins (REQ-007).
+The same directory under two remote cities on one host is separate too,
+and a local store spelling is not its TRAMP spelling (plan §11)."
+  (gascity-beads-completion-clear-cache)
+  (gascity-test-with-mock-remote
+    (let* ((local (gascity-beads-completion-test--make-city))
+           (other-local (gascity-beads-completion-test--make-city))
+           (remote (concat "/mock::" local))
+           (other (concat "/mock::" other-local))
+           (store (concat local "store/"))
+           (remote-store (concat "/mock::" store))
+           (map-local (gascity-beads-completion-test--map local))
+           (map-remote (gascity-beads-completion-test--map remote))
+           (map-other (gascity-beads-completion-test--map other)))
+      (unwind-protect
+          (progn
+            ;; Both the scope and the canonical store participate.
+            (should-not (equal (gascity-beads-completion--key local store)
+                               (gascity-beads-completion--key remote store)))
+            (should-not (equal (gascity-beads-completion--key remote store)
+                               (gascity-beads-completion--key other store)))
+            (should-not (equal (gascity-beads-completion--key local store)
+                               (gascity-beads-completion--key
+                                local remote-store)))
+            (gascity-beads-completion-test--put
+             (gascity-beads-completion-test--entry
+              local store
+              (list (gascity-beads-completion-test--issue "aa-1" "Local"))))
+            (gascity-beads-completion-test--put
+             (gascity-beads-completion-test--entry
+              remote remote-store
+              (list (gascity-beads-completion-test--issue "aa-1" "Remote"))))
+            (gascity-beads-completion-test--with-store (list store) _fetches
+              (should (equal (gascity-beads-completion-test--ids
+                              (gascity-beads-completion--issues map-local))
+                             '("aa-1"))))
+            (gascity-beads-completion-test--with-store (list remote-store) _fetches
+              (should (equal (gascity-beads-completion-test--ids
+                              (gascity-beads-completion--issues map-remote))
+                             '("aa-1"))))
+            (should (= 2 (hash-table-count
+                          gascity-beads-completion--entries)))
+            (should (equal (gethash (cons local "aa-1")
+                                    gascity-beads-completion--origins)
+                           (gascity-remote-canonical-dir store)))
+            (should (equal (gethash (cons remote "aa-1")
+                                    gascity-beads-completion--origins)
+                           (gascity-remote-canonical-dir remote-store)))
+            (should-not (equal (gethash (cons local "aa-1")
+                                        gascity-beads-completion--origins)
+                               (gethash (cons remote "aa-1")
+                                        gascity-beads-completion--origins)))
+            ;; A third scope on the same host stays separate as well.
+            (gascity-beads-completion-test--put
+             (gascity-beads-completion-test--entry
+              other remote-store
+              (list (gascity-beads-completion-test--issue "aa-1" "Other"))))
+            (gascity-beads-completion-test--with-store (list remote-store) _fetches
+              (gascity-beads-completion--issues map-other))
+            (should (= 3 (hash-table-count
+                          gascity-beads-completion--entries)))
+            (should (= 3 (hash-table-count
+                          gascity-beads-completion--origins))))
+        (delete-directory local t)
+        (delete-directory other-local t)))))
 
 ;;; Merge and origins
 
