@@ -1547,10 +1547,11 @@ For a shell rather than an agent's session, @kbd{C-c s}
 (in a view, next to @kbd{C-c b}).  On a remote city it is the remote
 user's login shell over TRAMP, so the host's profile is sourced; the
 login shell is resolved from the host's @file{/etc/passwd}, with
-@code{gascity-remote-shell-fallback} as the last resort.  vterm has no
-TRAMP support: @kbd{M-x vterm} in a remote buffer reports that instead
-of silently starting a local shell.  @kbd{M-x ghostel-new} in a remote
-city works the same way as @kbd{C-c s} does.
+@code{gascity-remote-shell-fallback} as the last resort.  vterm also
+supports TRAMP (@code{vterm-tramp-shells}) and receives the same
+login-shell fallback, but its remote PTY spawn can hang on some hosts;
+ghostel remains the recommended remote terminal.  @kbd{M-x ghostel-new}
+in a remote city works the same way as @kbd{C-c s} does.
 
 @shot{terminal-attach-default, A terminal buffer attached to a fixture tmux session (built-in default theme)}
 
@@ -1777,9 +1778,9 @@ over TRAMP, so the host's profile is sourced.  Ghostel's own
 @code{getent} probe is backed by a direct @file{/etc/passwd} read and
 @code{gascity-remote-shell-fallback}; explicit
 @code{ghostel-tramp-shells} entries (a shell, fallback, arguments or
-catch-all) are never rewritten.  vterm has no TRAMP support, so it
-refuses a remote buffer with an actionable error rather than running
-a local shell.
+catch-all) are never rewritten.  vterm supports TRAMP too and gets the
+same stock-entry login-shell fallback, but its remote PTY path can hang
+on some hosts; ghostel remains the recommended remote terminal.
 @end itemize
 
 @node Transport

@@ -358,9 +358,13 @@ in the echo area, never signals."
 ;;   but only for exactly that unresolved stock entry, so explicit
 ;;   shells, fallbacks, extra arguments and catch-all entries still win.
 ;;
-;; - vterm has no TRAMP support at all.  `gascity-terminal--vterm-remote-guard'
-;;   turns what would be a silent LOCAL shell in a remote buffer into an
-;;   actionable error, pointing at `gascity-shell' / ghostel.
+;; - vterm has TRAMP support (`vterm-tramp-shells', `make-process
+;;   :file-handler t'), but its remote shell probe has the same getent
+;;   gap: the stock `login-shell' entry has no fallback, so it falls back
+;;   to `/bin/sh'.  `gascity-terminal--vterm-tramp-shell' repairs exactly
+;;   that stock entry, preserving explicit user choices.  (vterm's
+;;   remote PTY spawn can still hang on some hosts; ghostel remains the
+;;   recommended remote terminal, and `gascity-shell' uses it.)
 ;;
 ;; `gascity-shell' is the porcelain command on top: a ghostel terminal in
 ;; the city directory (the remote login shell over TRAMP), falling back
@@ -461,24 +465,40 @@ other case is ORIG's answer unchanged."
                   #'gascity-terminal--ghostel-tramp-shell-spec))))
 
 
-(defun gascity-terminal--vterm-remote-guard (orig &rest args)
-  "Around `vterm--internal': refuse a silent local shell in a remote buffer.
-vterm cannot open a TRAMP shell; with a remote `default-directory' it
-would start the LOCAL `vterm-shell' and look remote while running
-locally.  Signal an actionable `user-error' instead.  A local
-directory calls ORIG with ARGS."
-  (if (file-remote-p default-directory)
-      (user-error
-       "Vterm has no TRAMP support; use `gascity-shell' or M-x ghostel-new")
-    (apply orig args)))
+(defun gascity-terminal--vterm-login-shell-fallback-p (method shells)
+  "Return non-nil when METHOD's SHELLS entry needs a remote fallback.
+SHELLS is a `vterm-tramp-shells' value.  True only for the stock
+auto-detected shape: `login-shell' with no fallback slot and no
+catch-all default entry.  An explicit shell, a user fallback or a
+catch-all entry is the user's answer and returns nil."
+  (let ((entry (cdr (assoc method shells))))
+    (and entry
+         (or (eq (car entry) 'login-shell)
+             (and (consp (car entry)) (eq (cadr (car entry)) 'login-shell)))
+         (null (cadr entry))
+         (not (assoc t shells)))))
 
-(defun gascity-terminal--install-vterm-guard ()
-  "Prevent vterm from starting a local shell in a remote buffer."
-  (when (fboundp 'vterm--internal)
-    (unless (advice-member-p #'gascity-terminal--vterm-remote-guard
-                             'vterm--internal)
-      (advice-add 'vterm--internal :around
-                  #'gascity-terminal--vterm-remote-guard))))
+(defun gascity-terminal--vterm-tramp-shell (orig method)
+  "Around `vterm--tramp-get-shell': repair a failed remote shell probe.
+Calls ORIG for METHOD; when that resolves nothing for a remote buffer
+whose entry is the stock unresolved `login-shell', return
+`gascity-terminal--remote-login-shell' instead of letting vterm fall
+back to the connection-local `shell-file-name' (/bin/sh).  Every other
+case is ORIG's answer unchanged."
+  (or (funcall orig method)
+      (when (and (file-remote-p default-directory)
+                 (gascity-terminal--vterm-login-shell-fallback-p
+                  method (and (boundp 'vterm-tramp-shells)
+                              vterm-tramp-shells)))
+        (gascity-terminal--remote-login-shell))))
+
+(defun gascity-terminal--install-vterm-remote-shell-fix ()
+  "Advise vterm's remote shell resolution, once."
+  (when (fboundp 'vterm--tramp-get-shell)
+    (unless (advice-member-p #'gascity-terminal--vterm-tramp-shell
+                             'vterm--tramp-get-shell)
+      (advice-add 'vterm--tramp-get-shell :around
+                  #'gascity-terminal--vterm-tramp-shell))))
 
 (defun gascity-terminal--install-optional-terminal-fixes (&optional file)
   "Install the ghostel/vterm advice now or when FILE loads.
@@ -490,7 +510,7 @@ late-load seam."
   (when (or (null file) (string-match-p "/ghostel" file))
     (gascity-terminal--install-ghostel-remote-shell-fix))
   (when (or (null file) (string-match-p "/vterm" file))
-    (gascity-terminal--install-vterm-guard)))
+    (gascity-terminal--install-vterm-remote-shell-fix)))
 
 ;; Install for already-loaded backends now; catch later loads via a hook.
 (gascity-terminal--install-optional-terminal-fixes)
@@ -552,7 +572,8 @@ terminal; ghostel's `getent' probe is backed by a /etc/passwd lookup
 and `gascity-remote-shell-fallback'.  A local city uses ghostel when
 it is installed and beads.el's terminal backend otherwise.  A remote
 shell without ghostel signals a `user-error' rather than quietly
-starting a local shell (vterm has no TRAMP support)."
+starting a local shell; vterm supports TRAMP but its remote PTY path
+can hang, so ghostel is the reliable remote choice."
   (interactive
    (list (and current-prefix-arg
               (read-directory-name "Shell in: " nil default-directory t))))
@@ -566,7 +587,7 @@ starting a local shell (vterm has no TRAMP support)."
       (gascity-terminal--shell-ghostel dir city))
      (remote
       (user-error
-       "Remote shell needs ghostel; install it (vterm has no TRAMP support)"))
+       "Remote shell needs ghostel; install it (vterm's TRAMP PTY path can hang)"))
      (t (gascity-terminal--shell-beads dir city)))))
 
 ;;; Backend preload

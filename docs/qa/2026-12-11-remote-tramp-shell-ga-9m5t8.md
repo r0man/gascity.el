@@ -1,8 +1,8 @@
-# Remote TRAMP shell — ghostel login shell and the vterm guard
+# Remote TRAMP shell — ghostel login shell and vterm TRAMP fallback
 
 - Date: 2026-12-11
 - Bead: ga-9m5t8 (remote TRAMP city terminal: ghostel starts
-  `/bin/sh` and vterm cannot open a remote shell)
+  `/bin/sh`; vterm has the same login-shell gap)
 - Environment: `emacs -nw -Q` (31.1) in tmux session `gce-9m5t8`,
   gascity loaded from this checkout (`-L lisp`), beads.el from the
   sibling checkout, ghostel 0.53 from the Guix profile
@@ -81,24 +81,27 @@
    ;; => "/gnu/store/gbasb810gdmcxpnznrd2d0kqildv4mwc-bash-5.2.37/bin/bash"
    ```
 
-4. **vterm in a remote buffer.** `(let ((default-directory
-   "/ssh:localhost:/home/roman/bright-lights/")) (vterm))` signalled:
-
-   ```
-   "ERROR: Vterm has no TRAMP support; use ‘gascity-shell’ or M-x ghostel-new"
-   ```
-
-   and started nothing.  The same `(vterm)` from a local
-   `default-directory` opened `*vterm*` normally (the guard did not
-   fire), so local vterm use is unchanged.
+4. **vterm in a remote buffer.** Correction: vterm 0.0.2-3 *does*
+   support TRAMP (`vterm-tramp-shells`, `make-process :file-handler
+   t`).  Its stock `("ssh" login-shell)` entry has the same failed
+   `getent` probe and no fallback, so it fell back to
+   `shell-file-name` (`/bin/sh`) — the same `sh-5.2$` cause as
+   ghostel.  With `vterm-tramp-shells '(("ssh" login-shell "bash"))`
+   a remote vterm on `/ssh:localhost:/home/roman/bright-lights/`
+   opened `[roman@m1 bright-lights]$`.  The earlier guard that claimed
+   "no TRAMP support" was wrong and has been replaced by the same
+   stock-entry login-shell fallback advice.  vterm's remote PTY spawn
+   still hung on the real `shaper:2203` host during this pass, so
+   ghostel remains the recommended remote terminal.
 
 5. **Explicit customizations are left alone.** ERT pins the decision:
    an explicit shell (`("ssh" "/bin/sh")`), explicit fallback
    (`("ssh" login-shell "/bin/zsh")`), explicit arguments
    (`("ssh" login-shell nil "-i")`) and a catch-all `t` entry all
-   return `nil` from
-   `gascity-terminal--ghostel-login-shell-fallback-p`, so the advice
-   never rewrites them.
+   return `nil` from the ghostel fallback predicate, and the matching
+   vterm cases return `nil` from
+   `gascity-terminal--vterm-login-shell-fallback-p`, so neither advice
+   rewrites them.
 
 ## Automated checks
 
@@ -107,7 +110,7 @@ make                                    # byte-compile, warnings as errors
 EMACSLOADPATH="…" emacs --batch -Q -L lisp -L lisp/test -l ert -l gascity \
   -l lisp/test/gascity-terminal-remote-shell-test.el \
   --eval '(ert-run-tests-batch-and-exit "gascity-test-terminal")'
-# => Ran 15 tests, 15 results as expected
+# => Ran 11 tests, 11 results as expected
 ```
 
 The full `scripts/gate.sh` and `scripts/lint.sh` runs are recorded with

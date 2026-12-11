@@ -8,8 +8,8 @@
 
 ;; The pure and semi-pure halves of the remote-shell repair (ga-9m5t8):
 ;; the /etc/passwd login-shell parser, the `ghostel-tramp-shells'
-;; fallback decision and its advice, the vterm TRAMP guard, and
-;; `gascity-shell's local/remote choice.  Nothing here connects to a
+;; fallback decision and its advice, vterm's matching remote-shell
+;; fallback, and `gascity-shell's local/remote choice.  Nothing here connects to a
 ;; host: remote decisions only need a TRAMP-shaped `default-directory',
 ;; which `file-remote-p' dissects without I/O.
 
@@ -133,21 +133,47 @@ reads the dynamic value."
   (let ((default-directory "/tmp/"))
     (should-not (gascity-terminal--remote-login-shell))))
 
-;;; The vterm guard
+;;; The vterm remote-shell fallback
 
-(ert-deftest gascity-test-terminal-vterm-remote-guard ()
-  "vterm signals in a remote buffer and runs normally locally."
-  (let ((default-directory gascity-terminal-remote-shell-test-remote-dir)
-        (ran nil))
-    (should-error (gascity-terminal--vterm-remote-guard
-                   (lambda () (setq ran t)))
-                  :type 'user-error)
-    (should-not ran))
-  (let ((default-directory "/tmp/"))
-    (should (equal (gascity-terminal--vterm-remote-guard
-                    (lambda (&rest args) args)
-                    'a 1)
-                   '(a 1)))))
+(ert-deftest gascity-test-terminal-vterm-fallback-p ()
+  "Only the stock unresolved `login-shell' entry is repaired.
+An explicit shell, fallback or catch-all entry is the user's answer."
+  (let ((stock '(("ssh" login-shell) ("docker" "/bin/sh"))))
+    (should (gascity-terminal--vterm-login-shell-fallback-p "ssh" stock))
+    (should-not (gascity-terminal--vterm-login-shell-fallback-p "docker" stock))
+    (should-not (gascity-terminal--vterm-login-shell-fallback-p "sftp" stock)))
+  (should-not (gascity-terminal--vterm-login-shell-fallback-p
+               "ssh" '(("ssh" login-shell "/bin/zsh"))))
+  (should-not (gascity-terminal--vterm-login-shell-fallback-p
+               "ssh" '(("ssh" "/bin/sh"))))
+  (should-not (gascity-terminal--vterm-login-shell-fallback-p
+               "ssh" '(("ssh" login-shell) (t "bash")))))
+
+(ert-deftest gascity-test-terminal-vterm-spec-fallback ()
+  "The advice supplies the remote shell only for the stock unresolved case.
+`vterm-tramp-shells' is a defcustom of vterm (not loaded in this suite),
+so the fixture sets its global value and restores it; a lexical `let'
+would not be visible to the compiled producer."
+  (let ((saved (and (boundp 'vterm-tramp-shells) vterm-tramp-shells)))
+    (unwind-protect
+        (progn
+          (setq vterm-tramp-shells '(("ssh" login-shell)))
+          (let ((default-directory
+                 gascity-terminal-remote-shell-test-remote-dir))
+            (cl-letf (((symbol-function 'gascity-terminal--remote-login-shell)
+                       (lambda (&optional _dir) "/bin/bash")))
+              (should (equal (gascity-terminal--vterm-tramp-shell
+                              (lambda (_method) nil) "ssh")
+                             "/bin/bash"))))
+          (let ((default-directory
+                 gascity-terminal-remote-shell-test-remote-dir))
+            (should (equal (gascity-terminal--vterm-tramp-shell
+                            (lambda (_method) "/bin/zsh") "ssh")
+                           "/bin/zsh")))
+          (let ((default-directory "/tmp/"))
+            (should-not (gascity-terminal--vterm-tramp-shell
+                         (lambda (_method) nil) "ssh"))))
+      (setq vterm-tramp-shells saved))))
 
 ;;; gascity-shell
 

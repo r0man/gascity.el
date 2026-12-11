@@ -59,9 +59,10 @@ of them to a non-bead verb there.
 `C-c s` (`gascity-shell`) is the one city-scoped shell: bound in every
 vui and tabulated view (next to `C-c b`), it opens a ghostel terminal at
 the city root.  On a remote city it is the remote user's login shell
-over TRAMP, so the host's profile is sourced; vterm has no TRAMP
-support and refuses a remote buffer instead of silently running a
-local shell.  The terminal attach buffers' `C-c s` is the scroll
+over TRAMP, so the host's profile is sourced.  vterm also supports
+TRAMP and gets the same login-shell fallback, but its remote PTY path
+can hang; ghostel remains the recommended remote terminal.  The
+terminal attach buffers' `C-c s` is the scroll
 sub-mode in the terminal-local map and is a different binding.
 
 ## The run detail's bead rows
