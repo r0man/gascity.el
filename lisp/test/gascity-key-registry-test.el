@@ -132,6 +132,17 @@ and eldoc resolve through the same prefix→store map (REQ-013)."
                      (gascity-key-registry--map view) "C-c b")
                     'gascity-bead-show-at-point))))))
 
+(ert-deftest gascity-test-key-registry-shell-at-city ()
+  "`C-c s' opens a shell in the city in every vui and tabulated view.
+The terminal attach buffers' `C-c s' (the scroll sub-mode) is a
+different, terminal-local keymap and is deliberately not covered."
+  (dolist (view gascity-key-registry--views)
+    (when (memq (nth 2 view) '(vui list))
+      (ert-info ((format "%s: C-c s" (car view)))
+        (should (eq (gascity-key-registry--lookup
+                     (gascity-key-registry--map view) "C-c s")
+                    'gascity-shell))))))
+
 (ert-deftest gascity-test-key-registry-bead-keys-stay-beads ()
   "F1: the beads.el-reserved keys never mean a gascity agent verb in a
 view that can also hold a bead."

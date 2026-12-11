@@ -1538,6 +1538,20 @@ toggles @code{gascity-terminal-scroll-mode}, which translates the Emacs
 scroll keys into copy-mode sequences so the agent receives no keys.
 @xref{Actions}.
 
+@cindex shell
+@cindex ghostel
+@fnindex gascity-shell
+@kindex C-c s
+For a shell rather than an agent's session, @kbd{C-c s}
+(@code{gascity-shell}) opens a ghostel terminal in the city directory
+(in a view, next to @kbd{C-c b}).  On a remote city it is the remote
+user's login shell over TRAMP, so the host's profile is sourced; the
+login shell is resolved from the host's @file{/etc/passwd}, with
+@code{gascity-remote-shell-fallback} as the last resort.  vterm has no
+TRAMP support: @kbd{M-x vterm} in a remote buffer reports that instead
+of silently starting a local shell.  @kbd{M-x ghostel-new} in a remote
+city works the same way as @kbd{C-c s} does.
+
 @shot{terminal-attach-default, A terminal buffer attached to a fixture tmux session (built-in default theme)}
 
 @c ====================================================================
@@ -1756,6 +1770,16 @@ a remote path is pure string work.
 Supported for the ssh-based TRAMP methods (@code{ssh}, @code{sshx},
 @code{scp}, @code{scpx}); other methods and multi-hop names signal a
 clear error.
+@item
+@kbd{C-c s} (@code{gascity-shell}) and @kbd{M-x ghostel-new} open a
+ghostel terminal at the city root with the remote user's login shell
+over TRAMP, so the host's profile is sourced.  Ghostel's own
+@code{getent} probe is backed by a direct @file{/etc/passwd} read and
+@code{gascity-remote-shell-fallback}; explicit
+@code{ghostel-tramp-shells} entries (a shell, fallback, arguments or
+catch-all) are never rewritten.  vterm has no TRAMP support, so it
+refuses a remote buffer with an actionable error rather than running
+a local shell.
 @end itemize
 
 @node Transport
@@ -3743,6 +3767,19 @@ down returns to the live tail.  Both are restored when the terminal
 buffer is killed.  Set this variable to nil to keep tmux's defaults.
 @end defvr
 
+@cindex remote shell fallback
+@vindex gascity-remote-shell-fallback
+@defvr {User Option} gascity-remote-shell-fallback
+Programs tried, in order, for a remote shell ghostel cannot resolve
+from the host.  Only consulted for a TRAMP city, only when the method's
+@code{ghostel-tramp-shells} entry is the stock @code{login-shell} with
+no fallback of its own (and no catch-all entry), and only after the
+host's @file{/etc/passwd} login shell is unusable for a
+login+interactive start.  Absolute entries are probed on the host; a
+bare name is assumed to be on the remote @env{PATH}.  The first usable
+entry is started login+interactive, so the remote profile is sourced.
+@end defvr
+
 The wheel itself depends on the backend: ghostel and eat report mouse
 events natively, so the wheel scrolls the transcript through tmux
 whenever the agent's own interface has not claimed the mouse.  vterm
@@ -4802,6 +4839,16 @@ Attach a terminal to the agent's tmux session
 @kindex a d
 @kindex d @r{(agent-only)}
 Open the agent's working directory in Dired.
+@end deffn
+
+@deffn {Command} gascity-shell
+@fnindex gascity-shell
+@kindex C-c s
+Start a shell in the city directory (with a prefix argument, read the
+directory).  A remote city uses ghostel with the remote user's login
+shell over TRAMP; a local city uses ghostel when it is installed and
+beads.el's terminal backend otherwise.  A remote shell without ghostel
+is an error, never a silent local shell.
 @end deffn
 
 @deffn {Command} gascity-polecat-detail-at-point

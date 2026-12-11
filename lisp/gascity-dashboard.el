@@ -2976,6 +2976,7 @@ teaches the view keys."
     ("c" "bead actions…" gascity-bead-dispatch)
     ("m" "mail actions…" gascity-mail-dispatch)]
    ["City"
+    ("C-c s" "shell in city" gascity-shell)
     ("L" "reload" gascity-reload)
     ("C" "lifecycle…" gascity-lifecycle-dispatch)
     ("O" "run order…" gascity-order-run)

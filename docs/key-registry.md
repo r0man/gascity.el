@@ -54,6 +54,16 @@ everywhere:
 verbs** in any view that can also show a bead. gascity never rebinds one
 of them to a non-bead verb there.
 
+## The city shell
+
+`C-c s` (`gascity-shell`) is the one city-scoped shell: bound in every
+vui and tabulated view (next to `C-c b`), it opens a ghostel terminal at
+the city root.  On a remote city it is the remote user's login shell
+over TRAMP, so the host's profile is sourced; vterm has no TRAMP
+support and refuses a remote buffer instead of silently running a
+local shell.  The terminal attach buffers' `C-c s` is the scroll
+sub-mode in the terminal-local map and is a different binding.
+
 ## The run detail's bead rows
 
 The run detail (`gascity-run-mode-map`, `*gascity-run: ID*`) can hold bead

@@ -127,6 +127,9 @@ are in @ref{Customization and Theming}; this table only enumerates them.
 @item @code{gascity-remote-max-inflight}
 @tab @code{3}
 @tab @code{choice}
+@item @code{gascity-remote-shell-fallback}
+@tab @code{("/bin/bash" "/usr/bin/bash" "bash")}
+@tab @code{repeat of string}
 @item @code{gascity-remote-ssh-options}
 @tab @code{("-o" "ControlMaster=auto" "-o" "ControlPersist=60")}
 @tab @code{repeat of string}

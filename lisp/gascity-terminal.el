@@ -31,6 +31,7 @@
 
 ;;; Code:
 
+(require 'seq)
 (require 'beads-terminal)
 (require 'beads-terminal-tmux)
 (require 'gascity-custom)
@@ -43,6 +44,10 @@
 (declare-function gascity-beads-completion-install "gascity-beads-completion"
                   (&optional buffer dir))
 (declare-function gascity-rigs-cached-prefixes "gascity-context")
+(declare-function ghostel-create "ghostel"
+                  (&optional name display identity))
+
+(defvar ghostel-tramp-shells)
 
 ;;; Forwarded surface: every symbol gascity's own code and history used
 ;;; is a thin forward to the beads.el implementation (WI-14/WI-15).
@@ -337,6 +342,217 @@ in the echo area, never signals."
             (gascity-terminal--status-install buf session socket remote
                                               status-off))
           buf))))))
+
+;;; A shell in the city, local or remote (ghostel)
+
+;; ghostel is the only terminal backend with TRAMP support, and it has
+;; two addressable gaps on a remote city:
+;;
+;; - `M-x ghostel-new' (ghostel's own command) detects the remote login
+;;   shell by running `getent passwd $LOGNAME' through TRAMP.  A TRAMP
+;;   non-login shell's PATH need not contain getent, so the probe fails
+;;   and ghostel falls back to the connection-local `shell-file-name'
+;;   (/bin/sh): the terminal opens at a bare `sh-5.2$' with no profile.
+;;   The stock `ghostel-tramp-shells' entry has no fallback to catch
+;;   that.  `gascity-terminal--ghostel-tramp-shell-spec' supplies one,
+;;   but only for exactly that unresolved stock entry, so explicit
+;;   shells, fallbacks, extra arguments and catch-all entries still win.
+;;
+;; - vterm has no TRAMP support at all.  `gascity-terminal--vterm-remote-guard'
+;;   turns what would be a silent LOCAL shell in a remote buffer into an
+;;   actionable error, pointing at `gascity-shell' / ghostel.
+;;
+;; `gascity-shell' is the porcelain command on top: a ghostel terminal in
+;; the city directory (the remote login shell over TRAMP), falling back
+;; to beads.el's terminal backend only for a local city without ghostel.
+
+(defconst gascity-terminal--login-shells
+  '("bash" "zsh" "fish" "nu" "nushell")
+  "Shell basenames ghostel starts as login+interactive shells.")
+
+(defun gascity-terminal--login-shell-p (shell)
+  "Return non-nil when SHELL is a shell ghostel starts login+interactive.
+SHELL is a program name or path; nil, an empty string and an
+unrecognized shell such as /bin/sh return nil."
+  (and (stringp shell)
+       (not (string-empty-p shell))
+       (member (file-name-nondirectory shell) gascity-terminal--login-shells)
+       t))
+
+(defun gascity-terminal--passwd-login-shell (passwd user)
+  "Return USER's login shell parsed from the /etc/passwd text PASSWD.
+Nil when USER has no entry.  NIS-style `+/-' entries are ignored."
+  (when (and (stringp passwd) (stringp user) (not (string-empty-p user)))
+    (let ((prefix (concat user ":")))
+      (seq-some
+       (lambda (line)
+         (when (and (string-prefix-p prefix line)
+                    (not (memq (aref line 0) '(?+ ?-))))
+           (let ((fields (split-string line ":")))
+             (and (> (length fields) 6)
+                  (let ((shell (nth 6 fields)))
+                    (and (not (string-empty-p shell)) shell))))))
+       (split-string passwd "\n")))))
+
+(defun gascity-terminal--remote-passwd-shell (&optional dir)
+  "Return the login shell of DIR's remote user from the host's /etc/passwd.
+DIR defaults to `default-directory'; a local DIR, an unreadable file
+or a missing entry returns nil."
+  (let* ((dir (or dir default-directory))
+         (prefix (file-remote-p dir)))
+    (when prefix
+      (let ((user (or (file-remote-p dir 'user) (user-login-name))))
+        (ignore-errors
+          (with-temp-buffer
+            (insert-file-contents (concat prefix "/etc/passwd"))
+            (gascity-terminal--passwd-login-shell (buffer-string) user)))))))
+
+(defun gascity-terminal--remote-login-shell (&optional dir)
+  "Return a usable login shell for DIR's remote host, or nil.
+The user's /etc/passwd shell wins when it is one ghostel starts
+login+interactive; otherwise the first usable
+`gascity-remote-shell-fallback' entry is returned.  Absolute entries
+are probed on the host; a bare name is assumed to be on its PATH."
+  (let* ((dir (or dir default-directory))
+         (prefix (file-remote-p dir))
+         (passwd (and prefix (gascity-terminal--remote-passwd-shell dir))))
+    (when prefix
+      (or (and (gascity-terminal--login-shell-p passwd) passwd)
+          (seq-find (lambda (candidate)
+                      (or (not (file-name-absolute-p candidate))
+                          (file-executable-p (concat prefix candidate))))
+                    gascity-remote-shell-fallback)))))
+
+(defun gascity-terminal--ghostel-login-shell-fallback-p (method shells)
+  "Return non-nil when METHOD's SHELLS entry needs a fallback.
+SHELLS is a `ghostel-tramp-shells' value.  True only for the stock
+auto-detected shape: `login-shell' with no fallback slot, no extra
+arguments, and no catch-all default entry.  An explicit shell,
+fallback or argument list, or a catch-all entry, is the user's
+answer and returns nil."
+  (let ((entry (cdr (assoc method shells))))
+    (and entry
+         (eq (car entry) 'login-shell)
+         (null (cadr entry))
+         (null (cddr entry))
+         (not (assoc t shells)))))
+
+(defun gascity-terminal--ghostel-tramp-shell-spec (orig method)
+  "Around `ghostel--tramp-shell-spec': repair a failed remote shell probe.
+Calls ORIG for METHOD; when that resolves nothing for a remote buffer
+whose entry is the stock unresolved `login-shell', return
+`gascity-terminal--remote-login-shell' as a (PROGRAM . ARGS) spec
+instead of letting ghostel fall back to `shell-file-name'.  Every
+other case is ORIG's answer unchanged."
+  (or (funcall orig method)
+      (when (and (file-remote-p default-directory)
+                 (gascity-terminal--ghostel-login-shell-fallback-p
+                  method (and (boundp 'ghostel-tramp-shells)
+                              ghostel-tramp-shells)))
+        (let ((shell (gascity-terminal--remote-login-shell)))
+          (and shell (cons shell nil))))))
+
+(defun gascity-terminal--install-ghostel-remote-shell-fix ()
+  "Advise ghostel's remote shell resolution, once."
+  (when (fboundp 'ghostel--tramp-shell-spec)
+    (unless (advice-member-p #'gascity-terminal--ghostel-tramp-shell-spec
+                             'ghostel--tramp-shell-spec)
+      (advice-add 'ghostel--tramp-shell-spec :around
+                  #'gascity-terminal--ghostel-tramp-shell-spec))))
+
+(with-eval-after-load 'ghostel-shell
+  (gascity-terminal--install-ghostel-remote-shell-fix))
+
+(defun gascity-terminal--vterm-remote-guard (orig &rest args)
+  "Around `vterm--internal': refuse a silent local shell in a remote buffer.
+vterm cannot open a TRAMP shell; with a remote `default-directory' it
+would start the LOCAL `vterm-shell' and look remote while running
+locally.  Signal an actionable `user-error' instead.  A local
+directory calls ORIG with ARGS."
+  (if (file-remote-p default-directory)
+      (user-error
+       "Vterm has no TRAMP support; use `gascity-shell' or M-x ghostel-new")
+    (apply orig args)))
+
+(defun gascity-terminal--install-vterm-guard ()
+  "Prevent vterm from starting a local shell in a remote buffer."
+  (when (fboundp 'vterm--internal)
+    (unless (advice-member-p #'gascity-terminal--vterm-remote-guard
+                             'vterm--internal)
+      (advice-add 'vterm--internal :around
+                  #'gascity-terminal--vterm-remote-guard))))
+
+(with-eval-after-load 'vterm
+  (gascity-terminal--install-vterm-guard))
+
+(defun gascity-terminal--shell-directory (&optional dir)
+  "Return the directory a shell should start in for DIR.
+DIR wins; otherwise the city root, and failing that
+`default-directory'.  The result ends in a slash."
+  (file-name-as-directory
+   (or dir (gascity-context-city-root) default-directory)))
+
+(defun gascity-terminal--ghostel-ready-p ()
+  "Return non-nil when ghostel is installed and can create a terminal."
+  (and (require 'ghostel nil t)
+       (fboundp 'ghostel-create)))
+
+(defun gascity-terminal--shell-ghostel (dir city)
+  "Open DIR in a new ghostel terminal, scoped to CITY.
+CITY is the city the shell was opened from (nil outside a city); it
+scopes the buffer's bead eldoc.  The buffer name follows the shared
+view scheme: the city root when there is one, else the host-only
+qualification.  Returns the terminal buffer."
+  (let* ((name (gascity-remote-buffer-name
+                "*gascity-shell*" dir (or city (file-remote-p dir))))
+         (buf (ghostel-create
+               name
+               (append display-buffer--same-window-action
+                       '((category . comint))))))
+    (when (buffer-live-p buf)
+      (with-current-buffer buf
+        (setq default-directory dir)
+        (gascity-context-install-project buf dir)
+        (gascity-terminal--beads-integrate buf city)))
+    buf))
+
+(defun gascity-terminal--shell-beads (dir city)
+  "Open a local shell in DIR through beads.el's terminal backend.
+CITY qualifies the buffer name exactly as in
+`gascity-terminal--shell-ghostel'.  Returns the terminal buffer."
+  (let* ((shell (or (getenv "SHELL") shell-file-name "/bin/sh"))
+         (shell (if (string-empty-p shell) "/bin/sh" shell)))
+    (gascity-terminal-run (list shell)
+                          (gascity-remote-buffer-name
+                           "*gascity-shell*" dir
+                           (or city (file-remote-p dir)))
+                          dir)))
+
+;;;###autoload
+(defun gascity-shell (&optional dir)
+  "Start a shell in DIR, defaulting to the city root.
+With a prefix argument, read DIR interactively.  In a remote city the
+shell is the remote user's login shell over TRAMP in a ghostel
+terminal; ghostel's `getent' probe is backed by a /etc/passwd lookup
+and `gascity-remote-shell-fallback'.  A local city uses ghostel when
+it is installed and beads.el's terminal backend otherwise.  A remote
+shell without ghostel signals a `user-error' rather than quietly
+starting a local shell (vterm has no TRAMP support)."
+  (interactive
+   (list (and current-prefix-arg
+              (read-directory-name "Shell in: " nil default-directory t))))
+  (let* ((dir (gascity-terminal--shell-directory dir))
+         (city (or (bound-and-true-p gascity-beads-eldoc--scope)
+                   (gascity-context-city-root)))
+         (remote (file-remote-p dir))
+         (default-directory dir))
+    (cond
+     ((gascity-terminal--ghostel-ready-p)
+      (gascity-terminal--shell-ghostel dir city))
+     (remote
+      (user-error
+       "Remote shell needs ghostel; install it (vterm has no TRAMP support)"))
+     (t (gascity-terminal--shell-beads dir city)))))
 
 ;;; Backend preload
 

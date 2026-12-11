@@ -127,6 +127,19 @@ the default tmux server (no -L flag)."
                  (string :tag "Explicit socket name"))
   :group 'gascity)
 
+(defcustom gascity-remote-shell-fallback
+  '("/bin/bash" "/usr/bin/bash" "bash")
+  "Programs tried, in order, for a remote shell ghostel cannot resolve.
+Only consulted for a TRAMP city, only when the method's
+`ghostel-tramp-shells' entry is the stock `login-shell' with no
+fallback of its own (and no catch-all entry), and only after the
+host's /etc/passwd login shell turns out to be unusable for a
+login+interactive start.  Absolute entries are probed on the host;
+a bare name is assumed to be on the remote PATH.  The first usable
+entry is started login+interactive, so the remote profile is sourced."
+  :type '(repeat string)
+  :group 'gascity)
+
 ;;; Terminal mode-line status
 
 (define-obsolete-variable-alias 'gascity-terminal-mode-line-status

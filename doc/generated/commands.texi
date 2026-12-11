@@ -226,6 +226,10 @@ have in the views, so the menu teaches the view keys.
 @tab @code{gascity-mail-dispatch}
 @tab mail actions…
 @item City
+@tab @kbd{C-c s}
+@tab @code{gascity-shell}
+@tab shell in city
+@item City
 @tab @kbd{L}
 @tab @code{gascity-reload}
 @tab reload
