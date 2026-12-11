@@ -460,8 +460,6 @@ other case is ORIG's answer unchanged."
       (advice-add 'ghostel--tramp-shell-spec :around
                   #'gascity-terminal--ghostel-tramp-shell-spec))))
 
-(with-eval-after-load 'ghostel-shell
-  (gascity-terminal--install-ghostel-remote-shell-fix))
 
 (defun gascity-terminal--vterm-remote-guard (orig &rest args)
   "Around `vterm--internal': refuse a silent local shell in a remote buffer.
@@ -482,8 +480,25 @@ directory calls ORIG with ARGS."
       (advice-add 'vterm--internal :around
                   #'gascity-terminal--vterm-remote-guard))))
 
-(with-eval-after-load 'vterm
-  (gascity-terminal--install-vterm-guard))
+(defun gascity-terminal--install-optional-terminal-fixes (&optional file)
+  "Install the ghostel/vterm advice now or when FILE loads.
+FILE is the argument from `after-load-functions': nil installs against
+whatever is already loaded, while a file name installs only that
+backend once it has loaded.  Package-lint rejects
+`with-eval-after-load' in packages, so the hook is the supported
+late-load seam."
+  (when (or (null file) (string-match-p "/ghostel" file))
+    (gascity-terminal--install-ghostel-remote-shell-fix))
+  (when (or (null file) (string-match-p "/vterm" file))
+    (gascity-terminal--install-vterm-guard)))
+
+;; Install for already-loaded backends now; catch later loads via a hook.
+(gascity-terminal--install-optional-terminal-fixes)
+(unless (memq #'gascity-terminal--install-optional-terminal-fixes
+              after-load-functions)
+  (add-hook 'after-load-functions
+            #'gascity-terminal--install-optional-terminal-fixes))
+
 
 (defun gascity-terminal--shell-directory (&optional dir)
   "Return the directory a shell should start in for DIR.
