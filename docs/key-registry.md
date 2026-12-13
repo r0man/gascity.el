@@ -138,6 +138,21 @@ always keeps its beads.el meaning:
 | `a d` | dired |
 | `a i` | polecat / agent detail |
 | `a v` | peek |
+| `a N` | new session (prompted) |
+| `a A` | attach / resume (at point or prompted) |
+| `a l` | session logs (snapshot; `f` follows in the log buffer) |
+| `a !` | submit a message with intent |
+| `a S` | config-suspend the agent at point |
+| `a R` | config-resume the agent at point |
+| `a +` | add (scaffold) an agent |
+
+The two config-level verbs are deliberately distinct from their
+session-level neighbours: `a s` suspends the running session while
+`a S` suspends the agent in the city config (the reconciler then skips
+it), and `a r` resets the session while `a R` resumes the configured
+agent.  `a l` and `a !` are the standalone logs view and `session
+submit` with an explicit intent (`default`, `follow_up`,
+`interrupt_now`).
 
 ### Sanctioned exception: agent-only views
 
@@ -148,6 +163,41 @@ single-letter aliases (`s`, `w`, `K`, `D`, `R`, `U`, `t`, `d`, `i`, `v`,
 the aliases cannot change meaning for a bead. This is a declared
 exception, not an accident: `gascity-key-registry-test.el` names those
 views and asserts both the single letters and the `a` prefix there.
+The flat agent lists (the Agents table and the Sessions list) bind `a`
+locally to `gascity-agent-prefix`; the vui views inherit it from
+`gascity-section-mode-map`.
+
+## The session dispatch's `New & delivery` group
+
+`gascity-session-dispatch` gains a group for the session/agent
+porcelain verbs.  It uses the prompted forms (`gascity-session-submit`,
+not the at-point variant) because the menu has no row at point:
+
+| Key | Meaning |
+|---|---|
+| `N` | new session (`gascity-session-new`) |
+| `A` | attach / resume (`gascity-session-attach`) |
+| `L` | logs (`gascity-session-logs`) |
+| `!` | submit a message (`gascity-session-submit`) |
+
+The one `gascity-dispatch` front door (`?`) gains a matching
+"Agent & session" group keyed `a N`, `a A`, `a l`, `a !`, `a S`,
+`a R`, `a +`, so the menu teaches the view keys.
+
+## The logs view
+
+`gascity-log-mode-map` (the `*gascity-log: TARGET*` buffer) binds the
+snapshot/follow controls as well as the inherited teardown:
+
+| Key | Meaning |
+|---|---|
+| `g` | stop any follow and re-read the bounded snapshot |
+| `f` | toggle follow: stop the process, or clear and start `-f` |
+| `q` | stop the process and bury/kill the buffer (teardown hook) |
+
+`q` never leaves a process behind (`kill-buffer-hook` calls the log
+teardown).  The `g`/`f` commands are supplied by the logs view; this
+key registry records them and does not re-bind them.
 
 ## One dispatch (F4)
 

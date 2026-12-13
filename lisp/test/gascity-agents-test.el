@@ -199,6 +199,46 @@ is `idle' everywhere; `gc status' says `running: true'."
     (should (string-match-p "1 idle" (gascity-rig--agents-summary
                                        (list rig))))))
 
+(ert-deftest gascity-test-agents-config-suspended-joins-agent-list ()
+  "A config-suspended agent reads `suspended' even with a live session.
+`gc status' need not observe it (the mayor and scaffolded agents), so
+the `gc agent list' `suspended' flag joins the row state; a numbered
+pool instance normalizes to its configured name (REQ-003/AC-4)."
+  (let* ((now 1790323200)
+         (live "2026-09-25T09:59:00+02:00")
+         (session `((agent_name . "mayor") (state . "active")
+                    (last_active . ,live)))
+         (config '((name . "mayor") (qualified_name . "mayor")
+                   (suspended . t)))
+         (data (list :status '((agents . []))
+                     :sessions (list (cons 'sessions (vector session)))
+                     :agents (list (cons 'agents (vector config)))
+                     :work nil))
+         (find-mayor (lambda ()
+                       (seq-find (lambda (a)
+                                   (equal (plist-get a :name) "mayor"))
+                                 (gascity-agents--rows data now)))))
+    (should (eq (plist-get (funcall find-mayor) :state) 'suspended))
+    ;; The optional classifier flag is the same rule, not a second one.
+    (should (eq (gascity-status--agent-state nil session nil now nil t)
+                'suspended))
+    ;; Config resumed: the live session is running again.
+    (setf (alist-get 'suspended config) nil)
+    (should (eq (plist-get (funcall find-mayor) :state) 'running))
+    ;; A numbered pool instance joins its configured template's flag.
+    (let* ((instance `((agent_name . "bd.dog-3") (state . "active")
+                       (last_active . ,live)))
+           (template '((name . "dog") (qualified_name . "bd.dog")
+                       (suspended . t)))
+           (pool-data (list :status '((agents . []))
+                            :sessions (list (cons 'sessions (vector instance)))
+                            :agents (list (cons 'agents (vector template)))
+                            :work nil))
+           (row (seq-find (lambda (a)
+                            (equal (plist-get a :name) "bd.dog-3"))
+                          (gascity-agents--rows pool-data now))))
+      (should (eq (plist-get row :state) 'suspended)))))
+
 ;;; Roster — the sling's Who completion (REQ-005, WI-2)
 
 (ert-deftest gascity-test-agents-scope-classifier ()
@@ -684,6 +724,126 @@ its last line lands in the end note (QA #11)."
         (should (string-search "no such session" (buffer-string)))))
     (kill-buffer "*gascity-log: mayor*")))
 
+(ert-deftest gascity-test-session-logs-snapshot-renders-entries ()
+  "`gascity-session-logs' reads the bounded snapshot through the store and
+renders entries oldest first with the transcript's role/summary format.
+Nothing is spawned on the render path."
+  (let (fetched)
+    (cl-letf (((symbol-function 'gascity-view-get-buffer-create)
+               (lambda (name &rest _) (get-buffer-create name)))
+              ((symbol-function 'pop-to-buffer) #'ignore)
+              ((symbol-function 'make-process)
+               (lambda (&rest _) (error "Synchronous spawn during snapshot")))
+              ((symbol-function 'gascity-store-fetch)
+               (lambda (args callback &rest _)
+                 (setq fetched args)
+                 (funcall callback
+                          '((entries
+                             . [((timestamp . "2026-09-25T09:28:59.621+02:00")
+                                 (type . "assistant")
+                                 (text . "first line"))
+                                ((timestamp . "2026-09-25T09:29:06.250+02:00")
+                                 (type . "user")
+                                 (text . "second line"))]))))))
+      (gascity-session-logs "mayor" 2))
+    (should (equal fetched '("session" "logs" "mayor" "--tail" "2")))
+    (with-current-buffer "*gascity-log: mayor*"
+      (should (derived-mode-p 'gascity-log-mode))
+      (should (string-match-p "assistant +first line" (buffer-string)))
+      (should (string-match-p "user +second line" (buffer-string)))
+      (should (< (string-match "first line" (buffer-string))
+                 (string-match "second line" (buffer-string))))
+      (should (eq (keymap-lookup gascity-log-mode-map "g")
+                  #'gascity-session-logs-snapshot))
+      (should (eq (keymap-lookup gascity-log-mode-map "f")
+                  #'gascity-session-logs-toggle-follow)))
+    (kill-buffer "*gascity-log: mayor*")))
+
+(ert-deftest gascity-test-session-logs-snapshot-pending-and-error ()
+  "A pending snapshot shows a placeholder; a failure shows its first line,
+logs the rest to the city log, and leaves `g' to retry."
+  (let (errback)
+    (cl-letf (((symbol-function 'gascity-view-get-buffer-create)
+               (lambda (name &rest _) (get-buffer-create name)))
+              ((symbol-function 'pop-to-buffer) #'ignore)
+              ((symbol-function 'gascity-store-log) #'ignore)
+              ((symbol-function 'gascity-store-fetch)
+               (lambda (_args _callback cb &rest _) (setq errback cb))))
+      (gascity-session-logs "mayor" 5))
+    (with-current-buffer "*gascity-log: mayor*"
+      (should (string-match-p "Loading the last 5 entries" (buffer-string))))
+    (funcall errback "gc session logs mayor failed: no such session\nmore detail")
+    (with-current-buffer "*gascity-log: mayor*"
+      (should (string-match-p "no such session" (buffer-string)))
+      (should-not (string-match-p "more detail" (buffer-string))))
+    (kill-buffer "*gascity-log: mayor*")))
+
+(ert-deftest gascity-test-session-logs-follow-toggle-and-snapshot ()
+  "`f' starts and stops the raw follower; `g' stops it and re-reads."
+  (let (fetched)
+    (cl-letf (((symbol-function 'gascity-session--log-argv)
+               (lambda (&rest _) '("sh" "-c" "sleep 30")))
+              ((symbol-function 'gascity-store-fetch)
+               (lambda (args callback &rest _)
+                 (setq fetched args)
+                 (funcall callback '((entries . []))))))
+      (with-current-buffer (get-buffer-create "*gascity-log: mayor*")
+        (gascity-log-mode)
+        (setq gascity-session--logs-target "mayor"
+              gascity-session--logs-tail 5)
+        (gascity-session-logs-toggle-follow)
+        (should (process-live-p gascity-session--log-process))
+        (gascity-session-logs-toggle-follow)
+        (should-not (process-live-p gascity-session--log-process))
+        (gascity-session-logs-toggle-follow)
+        (should (process-live-p gascity-session--log-process))
+        (gascity-session-logs-snapshot)
+        (should-not (process-live-p gascity-session--log-process))
+        (should (equal fetched '("session" "logs" "mayor" "--tail" "5")))
+        (should (string-match-p "(no log entries)" (buffer-string))))
+      (kill-buffer "*gascity-log: mayor*"))))
+
+(ert-deftest gascity-test-session-logs-late-snapshot-cannot-overwrite-follow ()
+  "A snapshot callback arriving after `f' started the follower is dropped."
+  (let (pending)
+    (cl-letf (((symbol-function 'gascity-store-fetch)
+               (lambda (_args callback &rest _) (setq pending callback)))
+              ((symbol-function 'gascity-session--log-argv)
+               (lambda (&rest _) '("sh" "-c" "sleep 30"))))
+      (with-current-buffer (get-buffer-create "*gascity-log: mayor*")
+        (gascity-log-mode)
+        (setq gascity-session--logs-target "mayor")
+        (gascity-session--logs-snapshot "mayor" 5)
+        (gascity-session-logs-toggle-follow)
+        (funcall pending
+                 '((entries . [((type . "assistant")
+                                (text . "stale snapshot"))])))
+        (should-not (string-match-p "stale snapshot" (buffer-string))))
+      (kill-buffer "*gascity-log: mayor*"))))
+
+(ert-deftest gascity-test-session-logs-q-stops-the-follower ()
+  "`q' kills the log buffer, whose hook tears the follower down."
+  (cl-letf (((symbol-function 'gascity-session--log-argv)
+             (lambda (&rest _) '("sh" "-c" "sleep 30"))))
+    (let (proc)
+      (with-current-buffer (get-buffer-create "*gascity-log: mayor*")
+        (gascity-log-mode)
+        (setq gascity-session--logs-target "mayor")
+        (gascity-session-logs-toggle-follow)
+        (setq proc gascity-session--log-process)
+        (should (eq (keymap-lookup gascity-log-mode-map "q") #'kill-current-buffer))
+        (should (process-live-p proc))
+        (kill-buffer))
+      (should-not (process-live-p proc)))))
+
+(ert-deftest gascity-test-session-logs-follow-rejects-non-ssh-remote ()
+  "The follower keeps the documented clear error for non-ssh remotes."
+  (cl-letf (((symbol-function 'gascity-reader--city-env-overrides) #'ignore)
+            ((symbol-function 'gascity-reader--city-args) #'ignore)
+            ((symbol-function 'gascity-reader--ssh-pipe-p) (lambda (&rest _) nil)))
+    (should-error (gascity-session--log-argv "mayor" "/scp:host:/srv/city/")
+                  :type 'user-error)))
+
 (ert-deftest gascity-test-agent-peek-opens-at-once ()
   "`v' shows `…' before gc answers, then the captured pane (§8.5)."
   (let (on-success)
@@ -704,7 +864,7 @@ its last line lands in the end note (QA #11)."
 The detail also shows bead references, so its agent verbs live under `a'
 (F1), never on the bare beads.el keys."
   (let ((map gascity-session-detail-mode-map))
-    (should (eq (keymap-lookup map "f") #'gascity-session-follow-log))
+    (should (eq (keymap-lookup map "f") #'gascity-session-logs-follow-at-point))
     (should (eq (keymap-lookup map "a v") #'gascity-session-peek-at-point))
     (should (eq (keymap-lookup map "a n") #'gascity-session-nudge-at-point))
     (should (eq (keymap-lookup map "a s") #'gascity-dashboard-suspend))

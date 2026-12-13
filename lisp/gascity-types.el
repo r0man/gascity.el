@@ -140,6 +140,38 @@ which the detail view renders verbatim in a read-only buffer."))
 Read-only.  The polecat/session detail view's `peek' action runs this
 and shows the captured text in a view buffer.")
 
+(gascity-defcommand gascity-command-session-attach (gascity-command-global-options)
+  ((target
+    :initarg :target :type string :initform "" :positional 1
+    :documentation "Session id or alias to attach to or resume.")
+   (json
+    :initarg :json :type boolean :initform nil
+    :long-option "json" :option-type :boolean
+    :documentation "Off: `gc session attach' has no `--json' flag.  The
+attach runs as a long-lived terminal command, not a store read."))
+  :documentation "Attach to a session, resuming a suspended or dead one.
+Read-only in gc terms but interactive: `gc session attach' reattaches a
+live tmux session and otherwise resumes its runtime, so the porcelain
+runs it inside the terminal backend rather than the store.")
+
+(gascity-defcommand gascity-command-session-logs (gascity-command-global-options)
+  ((target
+    :initarg :target :type string :initform "" :positional 1
+    :documentation "Session id or alias whose transcript to read.")
+   (tail
+    :initarg :tail :type (or null string) :initform nil
+    :long-option "tail" :option-type :string
+    :documentation "Number of most recent transcript entries to show;
+nil defers to gc's default and 0 means all.")
+   (follow
+    :initarg :follow :type boolean :initform nil
+    :long-option "follow" :short-option "f" :option-type :boolean
+    :documentation "Follow new messages as they arrive."))
+  :documentation "Read a session's structured transcript.
+Read-only.  A bounded snapshot goes through the store (`--json' is on
+by default); the follow path streams the raw `-f' output through the
+existing log follower.")
+
 ;;; ============================================================
 ;;; Mutating commands (P1 — command dispatch)
 ;;; ============================================================
@@ -197,7 +229,95 @@ Optional `--name'/`--prefix' override gc's directory-basename defaults.")
 Removes its city.toml entry and machine-local path binding.  The porcelain
 confirms.")
 
+;;; Agent configuration (schema-2 scaffolds; distinct from session control)
+
+(gascity-defcommand gascity-command-agent-add (gascity-command-action)
+  ((name
+    :initarg :name :type string :initform ""
+    :long-option "name" :option-type :string
+    :documentation "Path-free agent name (`mayor', `worker').")
+   (prompt-template
+    :initarg :prompt-template :type (or null string) :initform nil
+    :long-option "prompt-template" :option-type :string
+    :documentation "City-relative path to a prompt template to copy into
+the scaffold; nil leaves the generated template in place.")
+   (suspended
+    :initarg :suspended :type boolean :initform nil
+    :long-option "suspended" :option-type :boolean
+    :documentation "Register the scaffold in a suspended state."))
+  :documentation "Scaffold a new city agent from Emacs (`gc agent add').
+The class deliberately exposes no `--dir': that flag belongs to the
+legacy schema-1 form, while schema-2 convention agents are city-scoped.")
+
+(gascity-defcommand gascity-command-agent-suspend (gascity-command-action)
+  ((name
+    :initarg :name :type string :initform "" :positional 1
+    :documentation "Configured agent name to suspend."))
+  :documentation "Config-suspend an agent (`gc agent suspend <name>').
+Sets `suspended' in the agent's durable config, so the reconciler skips
+it.  Distinct from `session suspend' (stops a running session's runtime).")
+
+(gascity-defcommand gascity-command-agent-resume (gascity-command-action)
+  ((name
+    :initarg :name :type string :initform "" :positional 1
+    :documentation "Configured agent name to resume."))
+  :documentation "Config-resume an agent (`gc agent resume <name>').
+Clears the durable suspension so the reconciler starts it again.  Distinct
+from `session wake' (resumes a runtime session).")
+
 ;;; Session control
+
+(gascity-defcommand gascity-command-session-new (gascity-command-action)
+  ((template
+    :initarg :template :type string :initform "" :positional 1
+    :documentation "Configured agent template to start the session from.")
+   (alias
+    :initarg :alias :type (or null string) :initform nil
+    :long-option "alias" :option-type :string
+    :documentation "Human-friendly session alias for commands and mail.")
+   (title
+    :initarg :title :type (or null string) :initform nil
+    :long-option "title" :option-type :string
+    :documentation "Explicit session title; mutually exclusive with
+`title-hint'.")
+   (title-hint
+    :initarg :title-hint :type (or null string) :initform nil
+    :long-option "title-hint" :option-type :string
+    :documentation "Text gc uses to auto-generate a title; mutually
+exclusive with `title'.")
+   (no-attach
+    :initarg :no-attach :type boolean :initform t
+    :long-option "no-attach" :option-type :boolean
+    :documentation "Always on: create without attaching.  The action lane
+must return to the command loop, so the porcelain never blocks on the
+created session's terminal.")
+   (json
+    :initarg :json :type boolean :initform t
+    :long-option "json" :option-type :boolean
+    :documentation "On: the published result carries `session_id' and
+`session_name' (and optionally `alias'/`template'), which the success
+callback echoes."))
+  :documentation "Create a new conversation from an agent template.
+`gc session new <template> --no-attach'; a conversation, never a work
+bead.  The action lane starts it asynchronously and echoes the new
+session id.")
+
+(gascity-defcommand gascity-command-session-submit (gascity-command-action)
+  ((target
+    :initarg :target :type string :initform "" :positional 1
+    :documentation "Session id or alias to deliver the message to.")
+   (message
+    :initarg :message :type string :initform "" :positional 2
+    :documentation "Message text; `gc' joins multi-word input.")
+   (intent
+    :initarg :intent :type (or null string) :initform nil
+    :long-option "intent" :option-type :string
+    :documentation "Semantic delivery intent: `default', `follow_up' or
+`interrupt_now'.  Nil defers to gc's own default (`default')."))
+  :documentation "Deliver a message with an explicit semantic intent
+\(`gc session submit <target> <message> --intent …').  The runtime decides
+whether to wake, inject or queue from the intent; the class keeps `--json'
+off and success is inferred from gc's exit status.")
 
 (gascity-defcommand gascity-command-session-nudge (gascity-command-action)
   ((target :initarg :target :type string :initform "" :positional 1
@@ -593,6 +713,59 @@ buffer (`gascity-compose').")
 (cl-defmethod gascity-command-validate ((command gascity-command-session-peek))
   "Validate COMMAND: require a session target."
   (and (gascity-command--blank-p command 'target) "a session target is required"))
+
+(cl-defmethod gascity-command-validate ((command gascity-command-session-new))
+  "Validate COMMAND: require a template and at most one of title/title-hint."
+  (cond
+   ((gascity-command--blank-p command 'template)
+    "a session template is required")
+   ((and (not (gascity-command--blank-p command 'title))
+         (not (gascity-command--blank-p command 'title-hint)))
+    "`title' and `title-hint' are mutually exclusive")))
+
+(cl-defmethod gascity-command-validate ((command gascity-command-session-attach))
+  "Validate COMMAND: require a session target."
+  (and (gascity-command--blank-p command 'target) "a session target is required"))
+
+(cl-defmethod gascity-command-validate ((command gascity-command-session-logs))
+  "Validate COMMAND: require a session target and a non-negative integer tail."
+  (let ((tail (and (slot-boundp command 'tail) (slot-value command 'tail))))
+    (cond
+     ((gascity-command--blank-p command 'target)
+      "a session target is required")
+     ((and (not (gascity-command--blank-p command 'tail))
+           (not (and (stringp tail) (string-match-p "\\`[0-9]+\\'" tail))))
+      "`tail' must be a non-negative integer"))))
+
+(cl-defmethod gascity-command-validate ((command gascity-command-session-submit))
+  "Validate COMMAND: require a target, a message, and a known intent."
+  (let ((intent (and (slot-boundp command 'intent) (slot-value command 'intent))))
+    (cond
+     ((gascity-command--blank-p command 'target)
+      "a session target is required")
+     ((gascity-command--blank-p command 'message)
+      "a message is required")
+     ((and (not (gascity-command--blank-p command 'intent))
+           (not (member intent '("default" "follow_up" "interrupt_now"))))
+      "`intent' must be one of default, follow_up or interrupt_now"))))
+
+(cl-defmethod gascity-command-validate ((command gascity-command-agent-add))
+  "Validate COMMAND: require a path-free agent name."
+  (let ((name (and (slot-boundp command 'name) (slot-value command 'name))))
+    (cond
+     ((gascity-command--blank-p command 'name)
+      "an agent name is required")
+     ((not (and (stringp name)
+                (string-match-p "\\`[[:alnum:]][[:alnum:]_.-]*\\'" name)))
+      "an agent name must be a path-free word"))))
+
+(cl-defmethod gascity-command-validate ((command gascity-command-agent-suspend))
+  "Validate COMMAND: require a configured agent name."
+  (and (gascity-command--blank-p command 'name) "an agent name is required"))
+
+(cl-defmethod gascity-command-validate ((command gascity-command-agent-resume))
+  "Validate COMMAND: require a configured agent name."
+  (and (gascity-command--blank-p command 'name) "an agent name is required"))
 
 (cl-defmethod gascity-command-validate ((command gascity-command-runtime-drain))
   "Validate COMMAND: require a session target."

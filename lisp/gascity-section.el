@@ -316,7 +316,11 @@ commands (see `beads-thing-define-keys'), `?' opens the dispatch and
 `a n' nudges, `a s' suspends, `a w' wakes, `a k' kills, `a D'
 drains, `a r' resets, `a u' undrains, `a t' attaches, `a d' direds,
 `a i' opens the detail and `a v' peeks — the agent verbs, namespaced
-so they never collide with beads.el's bead keys on a bead row."
+so they never collide with beads.el's bead keys on a bead row.  The
+session/agent porcelain adds `a N' (new session), `a A' (attach or
+resume), `a l' (logs), `a !' (submit with intent), `a S'/`a R'
+(config-level suspend/resume of the agent at point) and `a +'
+(scaffold an agent)."
   "n" 'gascity-session-nudge-at-point
   "s" 'gascity-dashboard-suspend
   "w" 'gascity-session-wake-at-point
@@ -327,7 +331,20 @@ so they never collide with beads.el's bead keys on a bead row."
   "t" #'gascity-tmux-at-point
   "d" #'gascity-dired-at-point
   "i" 'gascity-polecat-detail-at-point
-  "v" 'gascity-session-peek-at-point)
+  "v" 'gascity-session-peek-at-point
+  ;; Session/agent porcelain (§7): new, attach/resume, logs, submit and
+  ;; the config-level agent verbs.  Every key is additive; `a r' (session
+  ;; reset) stays distinct from `a R' (config resume), and `a s' (session
+  ;; suspend) from `a S' (config suspend).  The commands are defined in
+  ;; gascity-action and gascity-session (WI-2/WI-3/WI-4); a keymap binds
+  ;; the symbol, resolved when the key is pressed.
+  "N" 'gascity-session-new
+  "A" 'gascity-session-attach
+  "l" 'gascity-session-logs
+  "!" 'gascity-session-submit-at-point
+  "S" 'gascity-agent-config-suspend-at-point
+  "R" 'gascity-agent-config-resume-at-point
+  "+" 'gascity-agent-add)
 
 (defalias 'gascity-agent-prefix gascity-agent-map
   "The `a' agent/rig verb prefix bound in every gascity vui view (F1).")

@@ -62,8 +62,20 @@ beads, so its agent verbs live under the `a' prefix (F1).")
     ("t" . gascity-tmux-at-point)
     ("d" . gascity-dired-at-point)
     ("i" . gascity-polecat-detail-at-point)
-    ("v" . gascity-session-peek-at-point))
+    ("v" . gascity-session-peek-at-point)
+    ;; Session/agent porcelain (WI-5, plan §7; REQ-009/REQ-012).
+    ("N" . gascity-session-new)
+    ("A" . gascity-session-attach)
+    ("l" . gascity-session-logs)
+    ("!" . gascity-session-submit-at-point)
+    ("S" . gascity-agent-config-suspend-at-point)
+    ("R" . gascity-agent-config-resume-at-point)
+    ("+" . gascity-agent-add))
   "The `a' prefix: namespaced key → effective command (F1).")
+
+(defconst gascity-key-registry--flat-agent-views
+  '(gascity-agents-mode-map gascity-session-list-mode-map)
+  "The flat agent-only lists that also bind the `a' prefix (plan §7).")
 
 (defconst gascity-key-registry--agent-only-verbs
   '(("t" gascity-tmux-at-point)
@@ -181,6 +193,67 @@ verb menu (also bound to `?')."
                (lambda (name &rest _) (setq setup name))))
       (call-interactively #'gascity-dispatch))
     (should (eq setup 'gascity-dispatch))))
+
+(ert-deftest gascity-test-key-registry-flat-agent-prefix ()
+  "Plan §7: the flat agent-only lists bind `a' to the agent prefix.
+The vui views get it from `gascity-section-mode-map'; the Agents and
+Sessions tabulated lists bind it locally, and their existing
+single-letter aliases keep their old commands (the sanctioned
+exception asserted by `-agent-only-exception')."
+  (dolist (map gascity-key-registry--flat-agent-views)
+    (ert-info ((format "%s: a" map))
+      (should (eq (gascity-key-registry--lookup (symbol-value map) "a")
+                  'gascity-agent-prefix)))
+    (pcase-dolist (`(,key . ,cmd) gascity-key-registry--namespaced-verbs)
+      (ert-info ((format "%s: a %s" map key))
+        (should (eq (gascity-key-registry--lookup
+                     (symbol-value map) (concat "a " key))
+                    cmd))))))
+
+(defun gascity-key-registry--transient-commands (prefix)
+  "Return the (KEY . COMMAND) suffixes of transient PREFIX's layout."
+  (let (rows)
+    (cl-labels
+        ((walk (raw)
+           (let ((node (if (vectorp raw) (append raw nil) raw)))
+             (cond
+              ((and (consp node) (eq (car node) 'transient-suffix))
+               (push (cons (plist-get (cdr node) :key)
+                           (plist-get (cdr node) :command))
+                     rows))
+              ((and (consp node) (eq (car node) 'transient-column))
+               (mapc #'walk (nth 2 node)))
+              ((and (consp node) (eq (car node) 'transient-columns))
+               (mapc #'walk (nth 2 node)))
+              ((consp node) (mapc #'walk node))))))
+      (walk (get prefix 'transient--layout)))
+    (nreverse rows)))
+
+(ert-deftest gascity-test-key-registry-session-agent-dispatch ()
+  "The session/agent porcelain entries are in both dispatch menus.
+REQ-009: the prompted verbs are reachable from `?' dispatch and from
+the session dispatch, under the keys the views use."
+  (pcase-dolist (`(,key . ,cmd)
+                 '(("a N" . gascity-session-new)
+                   ("a A" . gascity-session-attach)
+                   ("a l" . gascity-session-logs)
+                   ("a !" . gascity-session-submit)
+                   ("a S" . gascity-agent-config-suspend)
+                   ("a R" . gascity-agent-config-resume)
+                   ("a +" . gascity-agent-add)))
+    (ert-info ((format "gascity-dispatch: %s" key))
+      (should (eq (cdr (assoc key (gascity-key-registry--transient-commands
+                                   'gascity-dispatch)))
+                  cmd))))
+  (pcase-dolist (`(,key . ,cmd)
+                 '(("N" . gascity-session-new)
+                   ("A" . gascity-session-attach)
+                   ("L" . gascity-session-logs)
+                   ("!" . gascity-session-submit)))
+    (ert-info ((format "gascity-session-dispatch: %s" key))
+      (should (eq (cdr (assoc key (gascity-key-registry--transient-commands
+                                   'gascity-session-dispatch)))
+                  cmd)))))
 
 (ert-deftest gascity-test-key-registry-header-hint ()
   "F7: the list header hint points at `?' and `j'."
