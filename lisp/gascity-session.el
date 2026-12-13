@@ -24,9 +24,15 @@
 ;;
 ;; Every read goes through the store (`gascity-store-use'): deduplicated,
 ;; capped per host, bounded by its deadline, stale-while-revalidate.  `f'
-;; follows the log (`gc session logs -f', raw text, in
-;; `*gascity-log: TARGET*'; over TRAMP a local no-pty ssh pipe, §8.3 R4);
-;; `v' peeks; the §5.3 agent keys act on the buffer's agent anywhere.
+;; opens the standalone log view and follows it (`gc session logs -f',
+;; raw text, in `*gascity-log: TARGET*'; over TRAMP a local no-pty ssh
+;; pipe, §8.3 R4); `v' peeks; the §5.3 agent keys act on the buffer's
+;; agent anywhere.
+;;
+;; The log view itself (plan §5) has two display modes in the same
+;; buffer and mode: a bounded JSON snapshot (`gascity-session-logs',
+;; `g'), and the raw `-f' follower (`gascity-session-logs-follow-at-point',
+;; `f').  The two share the buffer's target and generation counter.
 
 ;;; Code:
 
@@ -57,6 +63,7 @@
 (declare-function gascity-session-wake-at-point "gascity-action")
 (declare-function gascity-session-drain-at-point "gascity-action")
 (declare-function gascity-session-peek-at-point "gascity-action")
+(declare-function gascity-action--read-session "gascity-action")
 ;; Write verbs (DESIGN-write-actions.md phase 1/2) bound in the keymap:
 ;; reset/undrain this agent, the bead-dispatch (`c') and sling (`S')
 ;; menus on the hook/history bead reference at point.
@@ -585,40 +592,49 @@ AGENT is the action object carried by an agent row in any view."
     (unless agent (user-error "No session/agent at point"))
     (gascity-polecat-detail agent)))
 
-;;; Log follow (`f', §7.4, §8.3 R4)
+;;; Log view: snapshot and follow (`g', `f', `q', plan §5, §7.4, §8.3 R4)
+
+(defcustom gascity-session-logs-tail 50
+  "Default number of entries in a `gascity-session-logs' snapshot."
+  :type 'integer
+  :group 'gascity)
 
 (defvar-local gascity-session--log-process nil
   "The `gc session logs -f' follower feeding this log buffer.")
 
+(defvar-local gascity-session--log-spawn nil
+  "Function of no arguments that (re)starts this log buffer's follower.")
+
+(defvar-local gascity-session--logs-target nil
+  "Session target whose log this buffer shows.")
+
+(defvar-local gascity-session--logs-tail nil
+  "Tail count of this buffer's snapshot; nil until a snapshot is read.")
+
+(defvar-local gascity-session--logs-generation 0
+  "Counter bumping on every snapshot or follow request.
+A late snapshot callback only renders while the counter still matches,
+so it cannot overwrite a follow started in the meantime.")
+
 (define-derived-mode gascity-log-mode special-mode "GC-Log"
-  "Major mode for a followed agent log (`gc session logs -f', raw text).
-`q' kills the buffer and its follower."
+  "Major mode for a session log: snapshot or followed raw text.
+`g' stops any follower and re-reads the bounded snapshot, `f' toggles
+the raw `gc session logs -f' follower, and `q' kills the buffer after
+stopping the follower (`kill-buffer-hook' calls
+`gascity-session--log-teardown')."
   :group 'gascity
   (setq truncate-lines nil)
   (add-hook 'kill-buffer-hook #'gascity-session--log-teardown nil t))
 
 (keymap-set gascity-log-mode-map "q" #'kill-current-buffer)
-(keymap-set gascity-log-mode-map "g" #'gascity-session-log-restart)
-
-(defvar-local gascity-session--log-spawn nil
-  "Function of no arguments that (re)starts this log buffer's follower.")
-
-(defun gascity-session-log-restart ()
-  "Restart this buffer's log follower if it has ended (`g').
-The follower streams on its own; while it runs `g' only says so.  (The
-inherited `revert-buffer' would signal: the buffer has no file.)"
-  (interactive)
-  (cond ((process-live-p gascity-session--log-process)
-         (message "Still following"))
-        (gascity-session--log-spawn
-         (funcall gascity-session--log-spawn)
-         (message "Following again"))
-        (t (user-error "Nothing to follow here"))))
+(keymap-set gascity-log-mode-map "g" #'gascity-session-logs-snapshot)
+(keymap-set gascity-log-mode-map "f" #'gascity-session-logs-toggle-follow)
 
 (defun gascity-session--log-teardown ()
-  "Stop this buffer's log follower."
+  "Stop this buffer's log follower and forget its process."
   (when (process-live-p gascity-session--log-process)
-    (delete-process gascity-session--log-process)))
+    (delete-process gascity-session--log-process))
+  (setq gascity-session--log-process nil))
 
 (defun gascity-session--log-argv (target dir)
   "Return the local argv following TARGET's log from a view in DIR.
@@ -688,18 +704,94 @@ stderr buffer goes with the process (it used to outlive every view)."
                                           (if err (concat " — " err) ""))
                                   'face 'gascity-dim)))))))))
 
-(defun gascity-session-follow-log ()
-  "Follow the log of this buffer's agent in `*gascity-log: TARGET*' (`f').
-Runs `gc session logs -f' (raw text: gc has no JSON mode for -f); over
-TRAMP as a local ssh pipe.  `q' in the log buffer stops it."
-  (interactive)
-  (let* ((agent (or (gascity-agent-at-point) (user-error "No agent here")))
-         (target (or (gascity-agent-session-name agent) (gascity-agent-name agent)))
-         (dir default-directory)
-         (argv (gascity-session--log-argv target dir))
-         (buf (gascity-view-get-buffer-create (format "*gascity-log: %s*" target))))
+(defun gascity-session--logs-target-at-point ()
+  "Return the session target of the agent at point, or nil.
+The live session id wins over the qualified agent name, as in
+`gascity-session--log-argv'."
+  (when-let* ((agent (gascity-agent-at-point)))
+    (or (gascity-agent-session-name agent) (gascity-agent-name agent))))
+
+(defun gascity-session--logs-buffer (target)
+  "Return the `*gascity-log: TARGET*' view buffer, in `gascity-log-mode'."
+  (let ((buf (gascity-view-get-buffer-create (format "*gascity-log: %s*" target))))
     (with-current-buffer buf
-      (unless (derived-mode-p 'gascity-log-mode) (gascity-log-mode))
+      (unless (derived-mode-p 'gascity-log-mode) (gascity-log-mode)))
+    buf))
+
+(defun gascity-session--logs-render (buffer data generation)
+  "Render snapshot DATA in BUFFER, unless GENERATION was superseded.
+An entry line is the same timestamp/role/summary shape the detail's
+Transcript section uses, oldest first (the order `gc' returns)."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (when (and (derived-mode-p 'gascity-log-mode)
+                 (eql generation gascity-session--logs-generation))
+        (let ((inhibit-read-only t)
+              (entries (append (alist-get 'entries data) nil)))
+          (erase-buffer)
+          (if (null entries)
+              (insert (propertize "(no log entries)\n" 'face 'gascity-dim))
+            (dolist (entry entries)
+              (let ((summary (gascity-session--entry-summary entry)))
+                (insert "  " (gascity-ui-clock (alist-get 'timestamp entry))
+                        "  " (gascity-ui-fit (car summary) 10) " "
+                        (gascity-ui-truncate (cdr summary) 70) "\n"))))
+          (goto-char (point-min)))))))
+
+(defun gascity-session--logs-render-error (buffer err generation target dir)
+  "Show the snapshot failure ERR in BUFFER, unless GENERATION was superseded.
+The first stderr line goes in the buffer; the whole failure is appended
+to DIR's log buffer (`gascity-store-log')."
+  (gascity-store-log dir "gc session logs %s failed:\n%s" target
+                     (or (and err (format "%s" err)) "failed"))
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (when (and (derived-mode-p 'gascity-log-mode)
+                 (eql generation gascity-session--logs-generation))
+        (let ((inhibit-read-only t))
+          (erase-buffer)
+          (insert (propertize
+                   (format "Log of %s failed: %s   g retry\n" target
+                           (or (gascity-ui-first-line (and err (format "%s" err)))
+                               "failed"))
+                   'face 'gascity-dim))
+          (goto-char (point-min)))))))
+
+(defun gascity-session--logs-snapshot (target tail)
+  "Read TARGET's last TAIL entries and render them in this buffer.
+The read goes through the store; a pending read leaves a placeholder,
+a failure replaces it with the first stderr line.  The request bumps
+`gascity-session--logs-generation', so a late callback is dropped when
+a follow starts first."
+  (let ((generation (setq gascity-session--logs-generation
+                          (1+ gascity-session--logs-generation)))
+        (buffer (current-buffer))
+        (dir default-directory)
+        (args (list "session" "logs" target "--tail" (number-to-string tail))))
+    (let ((inhibit-read-only t))
+      (erase-buffer)
+      (insert (propertize (format "Loading the last %d entries of %s…\n"
+                                  tail target)
+                          'face 'gascity-dim)))
+    (gascity-store-fetch
+     args
+     (lambda (data) (gascity-session--logs-render buffer data generation))
+     (lambda (err)
+       (gascity-session--logs-render-error buffer err generation target dir))
+     :force t :buffer buffer)))
+
+(defun gascity-session--logs-start-follow (argv)
+  "Start the raw follower built from ARGV in this log buffer.
+The buffer is cleared first and the follower streams into it.  When a
+live follower already feeds the buffer, it is left alone.  Bumping
+`gascity-session--logs-generation' keeps a snapshot still in flight
+from overwriting the stream."
+  (unless (process-live-p gascity-session--log-process)
+    (setq gascity-session--logs-generation
+          (1+ gascity-session--logs-generation))
+    (let ((buffer (current-buffer))
+          (target gascity-session--logs-target)
+          (dir default-directory))
       (setq gascity-session--log-spawn
             (lambda ()
               (let ((inhibit-read-only t)) (erase-buffer))
@@ -709,7 +801,7 @@ TRAMP as a local ssh pipe.  `q' in the log buffer stops it."
                            (err-buf (get-buffer-create
                                      (format " *gascity-log-stderr: %s*" target)))
                            (proc (make-process :name (format "gascity-log %s" target)
-                                               :buffer buf
+                                               :buffer buffer
                                                :command argv
                                                :connection-type 'pipe
                                                :noquery t
@@ -719,9 +811,82 @@ TRAMP as a local ssh pipe.  `q' in the log buffer stops it."
                       (when (processp proc)
                         (process-put proc 'gascity-stderr err-buf))
                       proc))))
-      (unless (process-live-p gascity-session--log-process)
-        (funcall gascity-session--log-spawn)))
+      (funcall gascity-session--log-spawn))))
+
+(defun gascity-session-logs (target tail)
+  "Show the last TAIL entries of session TARGET's log in `gascity-log-mode'.
+With a prefix argument, read TAIL; otherwise use
+`gascity-session-logs-tail'.  The snapshot is read through the store:
+an unqualified `M-x gascity-session-logs' prompts for the target,
+defaulting to the session/agent at point."
+  (interactive
+   (list (gascity-action--read-session
+          "Session logs: " (gascity-session--logs-target-at-point))
+         (if current-prefix-arg
+             (read-number "Entries: " gascity-session-logs-tail)
+           gascity-session-logs-tail)))
+  (setq target (string-trim target)
+        tail (max 1 (or tail gascity-session-logs-tail)))
+  (when (string-empty-p target) (user-error "No session target"))
+  (let ((buf (gascity-session--logs-buffer target)))
+    (with-current-buffer buf
+      (setq gascity-session--logs-target target
+            gascity-session--logs-tail tail)
+      (gascity-session--log-teardown)
+      (gascity-session--logs-snapshot target tail))
     (pop-to-buffer buf)))
+
+(defun gascity-session-logs-snapshot ()
+  "Stop any follower and re-read the bounded snapshot (`g').
+The deliberate behavior change from the old `g' (which restarted an
+ended follower): the snapshot is the log view's default mode, and `f'
+starts the follower again."
+  (interactive)
+  (unless gascity-session--logs-target
+    (user-error "No session log here"))
+  (gascity-session--log-teardown)
+  (gascity-session--logs-snapshot
+   gascity-session--logs-target
+   (or gascity-session--logs-tail gascity-session-logs-tail)))
+
+(defun gascity-session-logs-toggle-follow ()
+  "Stop the follower, or clear the buffer and start it (`f').
+Also sets the target when the buffer came from a snapshot."
+  (interactive)
+  (unless gascity-session--logs-target
+    (user-error "No session log here"))
+  (if (process-live-p gascity-session--log-process)
+      (progn
+        (gascity-session--log-teardown)
+        (message "Stopped following %s" gascity-session--logs-target))
+    (let ((argv (gascity-session--log-argv gascity-session--logs-target
+                                           default-directory)))
+      (gascity-session--logs-start-follow argv)
+      (message "Following %s" gascity-session--logs-target))))
+
+(defun gascity-session-logs-follow-at-point ()
+  "Open this buffer's session/agent log and follow it (`gc session logs -f').
+The follower writes raw text into `*gascity-log: TARGET*': locally gc
+itself, for an ssh-family remote city a local no-pty ssh pipe (§8.3
+R4).  Other remote methods signal a clear error.  `f' toggles the
+follower in the log buffer, `g' returns to the snapshot."
+  (interactive)
+  (let* ((agent (or (gascity-agent-at-point) (user-error "No session/agent at point")))
+         (target (or (gascity-agent-session-name agent) (gascity-agent-name agent)))
+         ;; Resolve before opening the buffer: a non-ssh remote fails cleanly.
+         (argv (gascity-session--log-argv target default-directory))
+         (buf (gascity-session--logs-buffer target)))
+    (with-current-buffer buf
+      (setq gascity-session--logs-target target)
+      (gascity-session--logs-start-follow argv))
+    (pop-to-buffer buf)))
+
+(defun gascity-session-follow-log ()
+  "Follow the log of this buffer's agent (`f').
+The historical name for `gascity-session-logs-follow-at-point'; kept
+so the documented verb and `M-x' continue to resolve."
+  (interactive)
+  (gascity-session-logs-follow-at-point))
 
 ;;; Mode
 
@@ -733,7 +898,7 @@ the inherited `a' prefix (F1), never on the bare beads.el keys."
   :parent gascity-section-mode-map
   "g"   #'gascity-polecat-detail-refresh
   "RET" #'gascity-session-detail-activate
-  "f"   #'gascity-session-follow-log
+  "f"   #'gascity-session-logs-follow-at-point
   "c"   #'gascity-bead-dispatch
   "S"   #'gascity-sling-dispatch)
 

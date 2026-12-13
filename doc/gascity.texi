@@ -5431,6 +5431,14 @@ How many store-size samples to keep per city for Health's sparkline
 (default 40).
 @end defopt
 
+@subheading Session logs
+
+@vindex gascity-session-logs-tail
+@defopt gascity-session-logs-tail
+Entries in a @code{gascity-session-logs} snapshot (default 50).  A
+prefix argument prompts for the count instead.
+@end defopt
+
 @subheading Runs
 
 @vindex gascity-runs-history-page

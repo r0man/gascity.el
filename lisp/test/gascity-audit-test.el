@@ -608,16 +608,25 @@ store (no synchronous `gc rig list') and opens the bead when it arrives."
     (should (equal shown '("be-52m5" "/srv/beads.el/")))))
 
 (ert-deftest gascity-test-audit-log-follower-g ()
-  "`g' in a followed log restarts an ended follower, never `revert-buffer'."
-  (let ((spawns 0))
+  "`g' in a log stops any follower and re-reads the bounded snapshot."
+  (let (stopped snapshotted)
     (with-temp-buffer
       (gascity-log-mode)
-      (should (eq (keymap-lookup gascity-log-mode-map "g") #'gascity-session-log-restart))
-      (setq gascity-session--log-spawn (lambda () (cl-incf spawns)))
-      (gascity-session-log-restart)
-      (should (= spawns 1))
-      (setq gascity-session--log-spawn nil)
-      (should-error (gascity-session-log-restart) :type 'user-error))))
+      (should (eq (keymap-lookup gascity-log-mode-map "g")
+                  #'gascity-session-logs-snapshot))
+      (should (eq (keymap-lookup gascity-log-mode-map "f")
+                  #'gascity-session-logs-toggle-follow))
+      (setq gascity-session--logs-target "mayor"
+            gascity-session--logs-tail 7)
+      (cl-letf (((symbol-function 'gascity-session--log-teardown)
+                 (lambda () (setq stopped t)))
+                ((symbol-function 'gascity-session--logs-snapshot)
+                 (lambda (target tail) (setq snapshotted (list target tail)))))
+        (gascity-session-logs-snapshot))
+      (should stopped)
+      (should (equal snapshotted '("mayor" 7)))
+      (setq gascity-session--logs-target nil)
+      (should-error (gascity-session-logs-snapshot) :type 'user-error))))
 
 ;;; Static scan: remote-capable file primitives reachable from callbacks
 
