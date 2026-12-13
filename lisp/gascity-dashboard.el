@@ -350,13 +350,18 @@ socket; RUNNING and RIG fill in when there is no session."
   (and (stringp qname) (string-search "/" qname)
        (substring qname 0 (string-search "/" qname))))
 
-(defun gascity-dashboard--agents (status sessions beads socket now)
+(defun gascity-dashboard--agents (status sessions beads socket now
+                                         &optional config-suspended)
   "Return the cockpit's agent roster, one plist per agent.
 STATUS is the `gc status' payload, SESSIONS the raw `gc session list'
 rows, BEADS the work beads (for each agent's hooked bead), SOCKET the
-tmux socket and NOW the time.  The roster is `gc status''s configured
-agents joined to their live sessions, plus every live session with no
-status agent (the mayor and other named sessions — one list, §7.1).
+tmux socket and NOW the time.  CONFIG-SUSPENDED is an optional predicate
+of a row's name returning non-nil when its durable configuration is
+suspended (`gc agent list' `suspended'); the Agents view supplies it so a
+config-suspended agent is labelled `suspended' even while its session is
+live.  The roster is `gc status''s configured agents joined to their live
+sessions, plus every live session with no status agent (the mayor and
+other named sessions — one list, §7.1).
 
 Each plist carries :name :rig :state :provider :bead (the in-progress
 bead id) :title :bead-data (that bead's raw alist) :active (last-active
@@ -389,7 +394,9 @@ pool naming one of the agent's slots (plan section 4, plan-review F2)."
                 (let* ((bead (gethash name hooked))
                        (active (and session (alist-get 'last_active session)))
                        (state (gascity-status--agent-state
-                               agent session bead now partial)))
+                               agent session bead now partial
+                               (and config-suspended
+                                    (funcall config-suspended name)))))
                   (list :name name
                         :rig (or (and session (alist-get 'rig session))
                                  (gascity-dashboard--rig-of name))

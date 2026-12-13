@@ -13,20 +13,21 @@ available. Local city `/home/roman/emacs-city`; remote city
 
 ## Result
 
-**Fail — one acceptance criterion is not met (REQ-003/AC-4).** Every other
-QA step passed, both locally and over TRAMP, and the quality gates are
-green. The config-suspend verb changes durable config and echoes
-correctly, but the Agents view row does not refresh to `suspended`: the
-row model only reads the `suspended` flag from `gc status` agent rows,
-while suspendable city agents (`mayor`, a scaffolded agent) are absent
-from that payload, and `gc agent list`'s flag is only used for the
-provider column. Detail under step 3 below.
+**Pass — REQ-003/AC-4 is met after the review-fix pass.** Every QA step
+passed, both locally and over TRAMP, and the quality gates are green.
+The config-suspend verb changes durable config, echoes correctly, and
+the Agents view row now labels the agent `suspended` even though
+`gc status` does not observe it: `gascity-agents--rows` joins `gc agent
+list`'s `suspended` flag (normalizing a numbered pool instance to its
+configured template) into the shared `gascity-status--agent-state`
+classifier, so config suspension and runtime suspend/wake remain
+distinct verdicts. Detail under step 3 below.
 
 ## Quality gates (worktree root)
 
 | Gate | Command | Result |
 | --- | --- | --- |
-| Compile + ERT | `env -u BEADS_DIR scripts/gate.sh` | PASS — clean byte-compile, `Ran 1215 tests, 1215 results as expected, 0 unexpected` (44.7 s) |
+| Compile + ERT | `env -u BEADS_DIR scripts/gate.sh` | PASS — clean byte-compile, `Ran 1216 tests, 1216 results as expected, 0 unexpected` (44.4 s; the fix pass adds the config-suspend row regression) |
 | Doc regen | `make regen-doc-tables` | PASS — regenerated tables byte-identical to the committed includes (after removing stale `.elc`, per `AGENTS.md`) |
 | Doc drift | `make check-doc-drift` | PASS — exit 0 |
 | Manual | `make -C doc` | PASS — exit 0, `doc/gascity.info{,-1,-2}` rebuilt |
@@ -59,26 +60,24 @@ were bounded; helpers followed `scripts/e2e-harness.sh`.
    `beads-issue-id-prefixes` populated with `("ec" "be" "ga")`. Detaching
    with `tmux detach-client` left the session `asleep`, client process
    gone.
-3. **Config suspend/resume — FAIL (AC-4).** From the Agents view,
-   `gascity-agent-config-suspend-at-point` on a row with
-   `gascity-action--confirm` accepted:
+3. **Config suspend/resume — PASS (AC-4, fixed in the review-fix pass).**
+   From the Agents view, `gascity-agent-config-suspend-at-point` on a row
+   with `gascity-action--confirm` accepted:
    - `gc agent list --json` flipped `suspended` `false → true` for
      `mayor`, then back after the M-x `gascity-agent-config-resume`.
      Echoes were `Config-suspended mayor` / `Config-resumed mayor`.
    - The running `mayor` session stayed `active`/`attached`, and was
-     never described as suspended (`gc session list --json` state).
-   - The **Agents row label did not change**. `mayor` stayed `active`;
-     a scaffolded `wi9qaagent` with a live session stayed `active` while
-     `gc agent list` reported `suspended: true`. `gc status` does not
-     list either agent, and `gascity-dashboard--agents` /
-     `gascity-status--agent-state` therefore never see a `suspended`
-     flag for them; `gascity-agents--rows` consumes `gc agent list` only
-     for the provider column.
+     never described as suspended (`gc session list --json` state): the
+     config verdict and the runtime session state remain distinct.
+   - The **Agents row label changed to `suspended`** while the CLI
+     reported `suspended: true`, and returned to `active` after resume.
+     `gc status` still does not list `mayor`; the row state now joins
+     `gc agent list`'s flag with the model's configured-name/pool
+     normalization instead of reading only the status row.
    - Pack-defined agents (`core.control-dispatcher`,
-     `gascity.el/core.control-dispatcher`) refuse `gc agent suspend`
-     with `agent … is defined by a pack`; that is gc behavior, but it
-     means the only suspendable agents are exactly the session-only city
-     agents whose rows do not reflect the flag.
+     `gascity.el/core.control-dispatcher`) still refuse `gc agent
+     suspend` with `agent … is defined by a pack`; that is gc behavior
+     and independent of the row-state fix.
 4. **Attach resumes a dormant session — PASS.** `gc session suspend
    ec-wisp-hvfc0d`, then killed its tmux session; `a A` recreated
    `s-bl-wisp-hvfc0d` and started pi in `/home/roman/emacs-city`, not a
@@ -125,13 +124,14 @@ Same fresh Emacs, `default-directory` switched to the TRAMP city.
    prefixes `("bl" "hw")`, and recreated tmux
    `s-bl-wisp-tljwgy` on the `bright-lights` socket, running pi in
    `~/bright-lights/.gc/worktrees/wi9-remote` — not a local shell.
-3. **Config suspend/resume — FAIL (same AC-4 gap).** M-x
-   `gascity-agent-config-suspend "mayor"` flipped
-   `gc --city … agent list` `suspended` to `true`; the session went
-   `asleep` (not described as suspended) and the Agents view dropped the
-   mayor row with no `suspended` label. `gascity-agent-config-resume`
-   restored `suspended: false`; the mayor session restarted (`creating`,
-   then `active`) and is back.
+3. **Config suspend/resume — PASS (same fix, verified over TRAMP).**
+   M-x `gascity-agent-config-suspend "mayor"` flipped
+   `gc --city … agent list` `suspended` to `true` and the Agents row
+   labelled `mayor` `suspended` while its session was still observed
+   (not described as suspended by `gc session list`).
+   `gascity-agent-config-resume` restored `suspended: false`, the row
+   returned to `active`, and the mayor session restarted (`creating`,
+   then `active`); it is back.
 4. **Resume-aware attach — PASS.** The dormant remote session attached
    through the local `ssh -t` transport and was running again in tmux.
 5. **Logs view — PASS.** The snapshot rendered through the ssh pipe;

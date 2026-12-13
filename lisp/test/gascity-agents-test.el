@@ -199,6 +199,46 @@ is `idle' everywhere; `gc status' says `running: true'."
     (should (string-match-p "1 idle" (gascity-rig--agents-summary
                                        (list rig))))))
 
+(ert-deftest gascity-test-agents-config-suspended-joins-agent-list ()
+  "A config-suspended agent reads `suspended' even with a live session.
+`gc status' need not observe it (the mayor and scaffolded agents), so
+the `gc agent list' `suspended' flag joins the row state; a numbered
+pool instance normalizes to its configured name (REQ-003/AC-4)."
+  (let* ((now 1790323200)
+         (live "2026-09-25T09:59:00+02:00")
+         (session `((agent_name . "mayor") (state . "active")
+                    (last_active . ,live)))
+         (config '((name . "mayor") (qualified_name . "mayor")
+                   (suspended . t)))
+         (data (list :status '((agents . []))
+                     :sessions (list (cons 'sessions (vector session)))
+                     :agents (list (cons 'agents (vector config)))
+                     :work nil))
+         (find-mayor (lambda ()
+                       (seq-find (lambda (a)
+                                   (equal (plist-get a :name) "mayor"))
+                                 (gascity-agents--rows data now)))))
+    (should (eq (plist-get (funcall find-mayor) :state) 'suspended))
+    ;; The optional classifier flag is the same rule, not a second one.
+    (should (eq (gascity-status--agent-state nil session nil now nil t)
+                'suspended))
+    ;; Config resumed: the live session is running again.
+    (setf (alist-get 'suspended config) nil)
+    (should (eq (plist-get (funcall find-mayor) :state) 'running))
+    ;; A numbered pool instance joins its configured template's flag.
+    (let* ((instance `((agent_name . "bd.dog-3") (state . "active")
+                       (last_active . ,live)))
+           (template '((name . "dog") (qualified_name . "bd.dog")
+                       (suspended . t)))
+           (pool-data (list :status '((agents . []))
+                            :sessions (list (cons 'sessions (vector instance)))
+                            :agents (list (cons 'agents (vector template)))
+                            :work nil))
+           (row (seq-find (lambda (a)
+                            (equal (plist-get a :name) "bd.dog-3"))
+                          (gascity-agents--rows pool-data now))))
+      (should (eq (plist-get row :state) 'suspended)))))
+
 ;;; Roster — the sling's Who completion (REQ-005, WI-2)
 
 (ert-deftest gascity-test-agents-scope-classifier ()

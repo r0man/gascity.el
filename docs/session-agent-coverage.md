@@ -29,7 +29,7 @@ scheduler rather than to a human-facing view.
 | `session list` | native | `gascity-session-list` (`j s`) | — |
 | `session new` | native | `gascity-session-new` (`a N`, session dispatch `N`, M-x) | — |
 | `session attach` | native | `gascity-session-attach` (`a A`, session dispatch `A`, M-x) | — |
-| `session logs` | native | `gascity-session-logs` (`a l`, detail `f` follow, M-x) | — |
+| `session logs` | native | `gascity-session-logs` (`a l`, session dispatch `L`, detail `f` follow, M-x) | — |
 | `session submit` | native | `gascity-session-submit` / `gascity-session-submit-at-point` (`a !`, session dispatch `!`, M-x) | — |
 | `session peek` | native | `gascity-session-peek` (`v` / `a v`) | — |
 | `session nudge` | native | `gascity-session-nudge` (`M` / `a n`) | — |
