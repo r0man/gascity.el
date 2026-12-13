@@ -1022,6 +1022,10 @@ menu teaches the view keys:
 @item Agent at point
 @kbd{M} nudge, @kbd{s} suspend, @kbd{w} wake, @kbd{K} kill, @kbd{D}
 drain, @kbd{R} reset, @kbd{U} undrain, @kbd{t} attach.
+@item Agent & session
+@kbd{a N} new session, @kbd{a A} attach or resume, @kbd{a l} logs,
+@kbd{a !} submit with intent, @kbd{a S} config-suspend, @kbd{a R}
+config-resume, @kbd{a +} scaffold an agent.
 @item Work
 @kbd{S} sling, @kbd{c} bead actions, @kbd{m} mail actions.
 @item City
@@ -1375,6 +1379,12 @@ running instance; a @dfn{polecat} is gascity's detail row for one agent
 @menu
 * The Agents view::  Every agent of the city.
 * Agent Detail::  One agent in detail.
+* Starting a session::  Create a conversation from an agent template.
+* Attaching and resuming::  Reattach or resume a session.
+* Session logs::  Read a transcript, snapshot or follow.
+* Submitting with intent::  Deliver a message with a delivery hint.
+* Config-level suspension::  Skip an agent in the reconciler.
+* Scaffolding an agent::  Add a convention agent to the city.
 * Inspect Agents and Sessions::  Find one agent and act on it.
 * Attach to a Terminal::  Drive an agent's tmux session from Emacs.
 @end menu
@@ -1419,6 +1429,19 @@ Agent detail, peek, Dired.
 @itemx R
 @itemx U
 Nudge, suspend, kill, wake, drain, reset, undrain (@pxref{Actions}).
+@item a N
+@itemx a A
+@itemx a l
+@itemx a !
+@itemx a S
+@itemx a R
+@itemx a +
+New session, attach or resume, logs, submit with intent,
+config-suspend, config-resume and scaffold an agent.  The @kbd{a} prefix
+is additive; the bare aliases above keep their meaning.  @xref{Starting
+a session}, @ref{Attaching and resuming}, @ref{Session logs},
+@ref{Submitting with intent}, @ref{Config-level suspension},
+@ref{Scaffolding an agent}.
 @end table
 
 @noindent
@@ -1469,9 +1492,10 @@ finished agent's beads were reassigned away from is still shown.
 @table @kbd
 @item f
 @kindex f @r{(agent detail)}
-@fnindex gascity-session-follow-log
-Follow the agent's log (@code{gc session logs -f}, raw text) in
-@file{*gascity-log:@: TARGET*}; over TRAMP it runs as a local ssh pipe.
+@fnindex gascity-session-logs-follow-at-point
+Open the standalone log view at the agent's target and follow it
+(@code{gc session logs -f}); @kbd{g} there re-reads a bounded snapshot.
+Over TRAMP the follower runs as a local ssh pipe (@pxref{Session logs}).
 @item v
 Peek at the agent's recent terminal output.
 @item @key{RET}
@@ -1491,15 +1515,169 @@ Reload, preserving point.
 @itemx a t
 @itemx a v
 @itemx a i
+@itemx a N
+@itemx a A
+@itemx a l
+@itemx a !
+@itemx a S
+@itemx a R
+@itemx a +
 The agent actions: nudge, suspend, kill, wake, drain, reset, undrain,
-Dired, attach the terminal, peek and (re)open the detail.  The detail
-can hold bead rows too, so the actions live under the @kbd{a} prefix
-here; the agent-only views keep the direct keys (@pxref{Inspect Agents
-and Sessions}).  The header's action bar prints the same hints.
+Dired, attach the terminal, peek and (re)open the detail, plus new
+session, attach or resume, logs, submit with intent, config-suspend,
+config-resume and scaffold an agent.  The detail can hold bead rows too,
+so the actions live under the @kbd{a} prefix here; the agent-only views
+keep the direct keys (@pxref{Inspect Agents and Sessions}).  The
+header's action bar prints the same hints.
 @item c
 @itemx S
 Bead actions and sling.
 @end table
+
+@node Starting a session
+@section Starting a session
+@cindex starting a session
+@cindex session template
+
+@kbd{a N} (@code{gascity-session-new}) starts a new conversation from a
+configured agent template.  It prompts for the template --- completion
+offers the configured agents from the cached @code{gc agent list} plus
+the templates of observed sessions, and free entry is allowed, so a cold
+store is no obstacle --- then for an optional alias and an optional
+title.  Title and title hint are mutually exclusive: leave the title
+empty to be offered a title hint, which @command{gc} turns into a
+generated title.
+
+The porcelain always passes @option{--no-attach}: the action is started
+on the action lane and the command loop returns at once.  On success the
+echo reads @samp{New session ID (a A to attach, a l for logs)}.  A
+session is a conversation, never a work bead; use @kbd{S} to route work.
+
+@xref{The ? dispatch}, @ref{Submitting with intent}.
+
+@node Attaching and resuming
+@section Attaching and resuming
+@cindex attach
+@cindex resuming a session
+
+@kbd{a A} (@code{gascity-session-attach}) is the resume-aware attach: it
+prompts for a session id or alias, or takes the session at point, and
+runs @command{gc session attach}.  An active session with a live tmux
+session is reattached; a suspended session, or one whose tmux session
+died, is resumed through the provider's resume mechanism or restarted.
+
+The attach runs inside the terminal backend (vterm, else eat, else term)
+in @file{*gc-agent-@: TARGET*}, and returns immediately after spawning
+the terminal client.  It is an interactive, long-lived command rather
+than an action-lane mutation: it does not confirm, shows no pending row,
+and the action timeout does not apply.  For an ssh-family remote city the
+client is a local @code{ssh -t HOST gc session attach @dots{}}; another
+TRAMP method signals a clear error because it has no terminal transport.
+
+@kbd{t}, @key{RET} and @kbd{a t} keep their meaning: the fast
+@command{tmux} attach, which needs an already-running session.
+@xref{Attach to a Terminal}, @ref{Agent Detail}.
+
+@node Session logs
+@section Session logs
+@cindex session logs
+@cindex follow a log
+
+@kbd{a l} (@code{gascity-session-logs}) opens the standalone transcript
+view @file{*gascity-log:@: TARGET*} in @code{gascity-log-mode}.  In the
+agent detail, @kbd{f} opens the same view at the agent's target.
+
+The view has two modes.  A @dfn{snapshot} prompts for the target (at
+point when there is one) and a tail count, default
+@code{gascity-session-logs-tail} (50); a prefix argument reads the count
+instead.  It reads @command{gc session logs TARGET --tail N} through the
+store and renders the entries with the same formatting as the detail's
+Transcript section, showing a placeholder while the read is pending and
+the first stderr line on failure.  A @dfn{follow} streams the raw
+@command{gc session logs -f} output, over a local ssh pipe for an
+ssh-family remote city.
+
+@table @kbd
+@item g
+@kindex g @r{(session logs)}
+Stop any follower and re-read the bounded snapshot.  This is a deliberate
+change from the old log buffer, where @kbd{g} restarted the follower.
+@item f
+@kindex f @r{(session logs)}
+Toggle follow: stop the running follower, or clear the buffer and start
+@command{gc session logs -f}.
+@item q
+@kindex q @r{(session logs)}
+Stop the follower before burying the buffer; killing the buffer tears the
+process down either way.
+@end table
+
+@xref{Attach to a Terminal}.
+
+@node Submitting with intent
+@section Submitting with intent
+@cindex submit intent
+@cindex interrupt now
+
+@kbd{a !} (@code{gascity-session-submit-at-point}) delivers a message
+without choosing a transport; @kbd{M-x gascity-session-submit} prompts
+for the target first.  It reads the message in the minibuffer, or opens
+the compose buffer with a prefix argument and sends on @kbd{C-c C-c}.
+
+The prompt then asks for the semantic intent: @samp{default},
+@samp{follow_up} or @samp{interrupt_now}.  @samp{default} is the
+completion default, so @key{RET} keeps ordinary delivery one keystroke
+away; @samp{interrupt_now} must be chosen deliberately.  The runtime
+decides from the intent whether to wake the session, inject the message
+immediately or queue it after the current turn.  There is no
+confirmation, and success echoes @samp{Submitted to TARGET}.
+
+@xref{Actions}, @ref{Starting a session}.
+
+@node Config-level suspension
+@section Config-level suspension
+@cindex config suspension
+@cindex suspended agent
+
+@kbd{a S} and @kbd{a R} (@code{gascity-agent-config-suspend-at-point},
+@code{gascity-agent-config-resume-at-point}) set and clear an agent's
+durable @samp{suspended} flag through @command{gc agent suspend} and
+@command{gc agent resume}.  A config-suspended agent is skipped by the
+reconciler: it is not started or restarted, while a session that is
+already running continues.  This is distinct from the runtime verbs
+@kbd{s} (session suspend, which stops the runtime now) and @kbd{w}
+(session wake, which resumes it) (@pxref{Actions}).
+
+Config-suspend confirms; config-resume is a quick mutation.  The echo
+reads @samp{Config-suspended NAME} or @samp{Config-resumed NAME}.  At
+point, a pool instance is normalized to its configured template ---
+@code{gascity.el/gc.design-author-1} becomes
+@code{gascity.el/gc.design-author} and @code{bd.dog-1} becomes
+@code{dog} --- and an unconfigured name fails with @samp{No configured
+agent NAME in this city}.  The prompted forms are
+@code{gascity-agent-config-suspend} and
+@code{gascity-agent-config-resume}; completion comes from the cached
+@code{gc agent list} only.
+
+@node Scaffolding an agent
+@section Scaffolding an agent
+@cindex scaffold an agent
+@cindex agent add
+
+@kbd{a +} (@code{gascity-agent-add}) scaffolds a city agent with
+@command{gc agent add}.  It prompts for a path-free name (letters,
+digits, @samp{_}, @samp{.} and @samp{-}), an optional prompt template
+file read from the city root and required to be a regular file inside
+it, and whether to register the agent suspended (default no; a prefix
+argument skips the question).
+
+The template path is converted to a city-relative, host-local path
+before the command is built, and the class deliberately exposes no
+legacy @option{--dir}: schema-2 convention agents are city-scoped.  The
+agent is created under @file{agents/NAME/} (@file{prompt.template.md}
+and, when needed, @file{agent.toml}); @file{city.toml} is not edited.
+Success echoes @samp{Added agent NAME} (plus @samp{, suspended}) and the
+Agents view refreshes.
 
 @node Inspect Agents and Sessions
 @section Inspect Agents and Sessions
@@ -1519,6 +1697,15 @@ their rig, state, provider and working directory (@kbd{j s}); @key{RET} and @kbd
 attach, @kbd{i} opens the detail, and @kbd{d} opens Dired in the
 worktree.  @xref{Sessions}.
 
+The @kbd{a} prefix works in both flat agent views (the Agents table and
+the Sessions list) as well as the mixed views: @kbd{a N} starts a
+session, @kbd{a A} attaches to or resumes one, @kbd{a l} opens its logs,
+@kbd{a !} submits a message with an intent, @kbd{a S}/@kbd{a R}
+config-suspend/config-resume the configured agent and @kbd{a +} scaffolds
+a new one.  The config verbs write the durable agent flag and are
+distinct from the runtime @kbd{s}/@kbd{w} verbs (@pxref{Starting a
+session}, @ref{Config-level suspension}).
+
 @node Attach to a Terminal
 @section Attach to a Terminal
 
@@ -1537,6 +1724,14 @@ page through the history.  For Magit-flavoured reading, @kbd{C-c s}
 toggles @code{gascity-terminal-scroll-mode}, which translates the Emacs
 scroll keys into copy-mode sequences so the agent receives no keys.
 @xref{Actions}.
+
+@kbd{a A} is the resume-aware counterpart (@code{gascity-session-attach}):
+it runs @command{gc session attach} in the terminal backend, so a
+suspended session, or one whose tmux session died, is resumed or
+restarted instead of failing.  It is prompted (or takes the session at
+point) and is the only attach that works on a dormant session;
+@kbd{t}/@key{RET}/@kbd{a t} remain the fast live-tmux attach.
+@xref{Attaching and resuming}.
 
 @cindex shell
 @cindex ghostel
@@ -2897,6 +3092,11 @@ Toggle the city's live event stream.  While it runs, the list re-reads
 2.5 seconds), but only while its buffer is visible and no read is in
 flight; the mode line shows the stream state.
 @end table
+
+The @kbd{a} prefix is bound here too: @kbd{a N} starts a session, @kbd{a
+A} attaches to or resumes one, and the remaining agent and config verbs
+are at the same keys as in the Agents view (@pxref{Inspect Agents and
+Sessions}).
 
 @node Convoys
 @section Convoys
@@ -4423,6 +4623,33 @@ Open the polecat detail view: @kbd{a i} or @kbd{i}.
 @item Peek --- @code{gascity-session-peek-at-point}
 @fnindex gascity-session-peek-at-point
 Show recent terminal output read-only: @kbd{a v} or @kbd{v}.
+@item New session --- @code{gascity-session-new}
+@fnindex gascity-session-new
+Prompt for a template, alias and title or title hint, and start a
+conversation: @kbd{a N}.
+@item Attach or resume --- @code{gascity-session-attach}
+@fnindex gascity-session-attach
+Reattach a live session or resume a suspended or dead one through
+@command{gc session attach}: @kbd{a A}.
+@item Logs --- @code{gascity-session-logs}
+@fnindex gascity-session-logs
+Open the standalone transcript view with a bounded snapshot and a follow
+toggle: @kbd{a l}.
+@item Submit --- @code{gascity-session-submit-at-point}
+@fnindex gascity-session-submit-at-point
+Send a message with an explicit delivery intent: @kbd{a !}.
+@item Config-suspend --- @code{gascity-agent-config-suspend-at-point}
+@fnindex gascity-agent-config-suspend-at-point
+Set the agent's durable suspended flag, so the reconciler skips it:
+@kbd{a S}.  Distinct from the runtime suspend.
+@item Config-resume --- @code{gascity-agent-config-resume-at-point}
+@fnindex gascity-agent-config-resume-at-point
+Clear the agent's durable suspended flag: @kbd{a R}.  Distinct from the
+runtime wake.
+@item Add agent --- @code{gascity-agent-add}
+@fnindex gascity-agent-add
+Scaffold a new city agent, optionally from a prompt template and
+suspended: @kbd{a +}.
 @end table
 
 @c ====================================================================
@@ -4864,6 +5091,97 @@ Open the polecat detail view.
 @kindex a v
 @kindex v @r{(agent-only)}
 Show recent terminal output read-only.
+@end deffn
+
+@deffn {Command} gascity-session-new
+@fnindex gascity-session-new
+@kindex a N
+Prompt for an agent template, an optional alias and an optional title or
+title hint, and start a new conversation.  Always passes
+@option{--no-attach} and echoes the created session id plus the
+@kbd{a A}/@kbd{a l} next steps; never attaches, peeks or creates a bead.
+@end deffn
+
+@deffn {Command} gascity-session-attach
+@fnindex gascity-session-attach
+@kindex a A
+Attach to the prompted session, resuming it when suspended or dead, by
+running @command{gc session attach} in the terminal backend.  Returns
+after the terminal client is spawned; not an action-lane mutation and
+not in the non-blocking guard.
+@end deffn
+
+@deffn {Command} gascity-session-attach-at-point
+@fnindex gascity-session-attach-at-point
+Attach to or resume the session at point; the at-point form of
+@code{gascity-session-attach}.
+@end deffn
+
+@deffn {Command} gascity-session-logs
+@fnindex gascity-session-logs
+@kindex a l
+Open the standalone log view for a prompted target (at point when there
+is one) and a tail count, then read a bounded snapshot through the
+store.  @kbd{g} re-reads the snapshot, @kbd{f} toggles follow and
+@kbd{q} tears the process down.
+@end deffn
+
+@deffn {Command} gascity-session-logs-follow-at-point
+@fnindex gascity-session-logs-follow-at-point
+@kindex f @r{(agent detail)}
+Open the standalone log view at the agent's target and start following
+it with @command{gc session logs -f}; the agent detail's @kbd{f}.
+@end deffn
+
+@deffn {Command} gascity-session-submit-at-point
+@fnindex gascity-session-submit-at-point
+@kindex a !
+Prompt for a message and an intent (@samp{default}, @samp{follow_up} or
+@samp{interrupt_now}, with @samp{default} as RET) and deliver it to the
+session at point.  A prefix argument opens the compose buffer.
+@end deffn
+
+@deffn {Command} gascity-session-submit
+@fnindex gascity-session-submit
+Prompt for a target, a message and an intent, then deliver the message
+through @command{gc session submit}; the prompted form of
+@code{gascity-session-submit-at-point}.
+@end deffn
+
+@deffn {Command} gascity-agent-config-suspend-at-point
+@fnindex gascity-agent-config-suspend-at-point
+@kindex a S
+Config-suspend the configured agent at point (confirming first), after
+normalizing a pool instance to its template.  Distinct from runtime
+session suspend.
+@end deffn
+
+@deffn {Command} gascity-agent-config-suspend
+@fnindex gascity-agent-config-suspend
+Prompt for a configured agent name and config-suspend it, so the
+reconciler skips it.
+@end deffn
+
+@deffn {Command} gascity-agent-config-resume-at-point
+@fnindex gascity-agent-config-resume-at-point
+@kindex a R
+Config-resume the configured agent at point after normalizing a pool
+instance to its template.  A quick mutation, distinct from runtime
+session wake.
+@end deffn
+
+@deffn {Command} gascity-agent-config-resume
+@fnindex gascity-agent-config-resume
+Prompt for a configured agent name and config-resume it, clearing the
+durable suspension.
+@end deffn
+
+@deffn {Command} gascity-agent-add
+@fnindex gascity-agent-add
+@kindex a +
+Prompt for a path-free name, an optional prompt template inside the city
+root, and a suspended flag, then scaffold the agent with
+@command{gc agent add}.  Deliberately passes no legacy @option{--dir}.
 @end deffn
 
 @node Command Reference

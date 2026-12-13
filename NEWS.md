@@ -4,6 +4,25 @@ User-visible and API-breaking changes, newest first.
 
 ## Unreleased
 
+### Session and agent porcelain
+
+`gc session` and `gc agent` are now covered end to end.  `a N` starts a
+session from a configured template (alias, title or title hint, never
+attaching), `a A` attaches to or resumes one through `gc session attach`
+(a live tmux session is reattached; a suspended or dead one is resumed or
+restarted), and `a !` submits a message with an explicit intent
+(`default`, `follow_up` or `interrupt_now`).  `a l` opens a standalone
+transcript view: `g` stops any follower and re-reads a bounded snapshot
+(a deliberate change from the old follower restart), `f` keeps the
+follow toggle, and the agent detail's `f` now opens the same view.  `a S`
+and `a R` config-suspend/config-resume an agent so the reconciler skips
+or restarts it --- the durable config flag, distinct from the runtime
+session suspend/wake verbs --- and `a +` scaffolds a new agent with
+`gc agent add` without the legacy `--dir`.  A checked-in coverage matrix
+(`docs/session-agent-coverage.md`) and its test pin every `session` and
+`agent` subcommand to a native home or a recorded exclusion
+(WI-1--WI-8, `plans/gc-session-agent-porcelain`).
+
 ### The run detail leads with the deliverable
 
 The run detail now opens with the source business bead's title and the
