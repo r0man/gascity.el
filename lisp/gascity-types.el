@@ -247,8 +247,7 @@ the scaffold; nil leaves the generated template in place.")
     :documentation "Register the scaffold in a suspended state."))
   :documentation "Scaffold a new city agent from Emacs (`gc agent add').
 The class deliberately exposes no `--dir': that flag belongs to the
-legacy schema-1 form, while schema-2 convention agents are city-scoped."
-)
+legacy schema-1 form, while schema-2 convention agents are city-scoped.")
 
 (gascity-defcommand gascity-command-agent-suspend (gascity-command-action)
   ((name

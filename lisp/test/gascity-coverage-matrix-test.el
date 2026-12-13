@@ -381,12 +381,19 @@ probes are bounded; a non-zero exit signals a test failure."
                                      (gascity-coverage-matrix-test--subcommand
                                       row header))
                                    rows))))
-    ;; Every live verb has a row, and every documented non-runtime row is
-    ;; a live verb: a new gc subcommand cannot appear undocumented.
+    ;; Every live verb has a row, and every documented native/delegated
+    ;; row is a live verb: a new gc subcommand cannot appear undocumented.
+    ;; An `excluded' row is documentation of a deliberate non-porcelain
+    ;; verb, so it may name a verb the pinned CI gc (v1.4.2) predates
+    ;; (`agent is-foreign') without making the matrix wrong.
     (dolist (verb inventory)
       (should (member verb documented)))
-    (dolist (subcommand documented)
-      (unless (string-prefix-p "runtime " subcommand)
-        (should (member subcommand inventory))))))
+    (dolist (row rows)
+      (let ((subcommand (gascity-coverage-matrix-test--subcommand row header))
+            (status (gascity-coverage-matrix-test--field
+                     row header "Status")))
+        (unless (or (string-prefix-p "runtime " subcommand)
+                    (equal status "excluded"))
+          (should (member subcommand inventory)))))))
 
 ;;; gascity-coverage-matrix-test.el ends here

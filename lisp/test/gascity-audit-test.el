@@ -188,10 +188,13 @@ session looks after its first view opened.  Streams stay off (batch)."
              (save-window-excursion ,@body)
            (clrhash gascity-context--root-cache)
            (dolist (b (buffer-list))
-             (when (and (string-match-p "\\`\\*gascity" (buffer-name b))
-                        (buffer-live-p b))
-               (let ((kill-buffer-query-functions nil))
-                 (kill-buffer b)))))))))
+             ;; A view's buffer can die between `buffer-list' and
+             ;; `buffer-name' (30.2 exposed this); never call
+             ;; `string-match-p' on a nil name.
+             (let ((name (and (buffer-live-p b) (buffer-name b))))
+               (when (and name (string-match-p "\\`\\*gascity" name))
+                 (let ((kill-buffer-query-functions nil))
+                   (kill-buffer b))))))))))
 
 ;;; The views
 
