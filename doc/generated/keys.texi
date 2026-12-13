@@ -113,6 +113,34 @@ omitted.  The semantic contract behind these tables is
 @tab @code{gascity-session-peek-at-point}
 @tab Show recent output of the session/agent at point without attaching.
 @item @code{cockpit}
+@tab @kbd{a N}
+@tab @code{gascity-session-new}
+@tab Create a new session from TEMPLATE (prompted, never attaches).
+@item @code{cockpit}
+@tab @kbd{a A}
+@tab @code{gascity-session-attach}
+@tab Attach to session TARGET, resuming it when dormant (prompted).
+@item @code{cockpit}
+@tab @kbd{a l}
+@tab @code{gascity-session-logs}
+@tab Show the last TAIL entries of session TARGET’s log in ‘gascity-log-mode’.
+@item @code{cockpit}
+@tab @kbd{a !}
+@tab @code{gascity-session-submit-at-point}
+@tab Submit a prompted message to the session/agent at point.
+@item @code{cockpit}
+@tab @kbd{a S}
+@tab @code{gascity-agent-config-suspend-at-point}
+@tab Config-suspend the agent at point (confirmed).
+@item @code{cockpit}
+@tab @kbd{a R}
+@tab @code{gascity-agent-config-resume-at-point}
+@tab Config-resume the agent at point (quick mutation).
+@item @code{cockpit}
+@tab @kbd{a +}
+@tab @code{gascity-agent-add}
+@tab Scaffold a new city agent (all inputs prompted).
+@item @code{cockpit}
 @tab @kbd{d}
 @tab @code{gascity-dired-at-point}
 @tab Open Dired on the agent worktree or rig directory at point.
@@ -257,6 +285,34 @@ omitted.  The semantic contract behind these tables is
 @tab @code{gascity-session-peek-at-point}
 @tab Show recent output of the session/agent at point without attaching.
 @item @code{rig-dashboard}
+@tab @kbd{a N}
+@tab @code{gascity-session-new}
+@tab Create a new session from TEMPLATE (prompted, never attaches).
+@item @code{rig-dashboard}
+@tab @kbd{a A}
+@tab @code{gascity-session-attach}
+@tab Attach to session TARGET, resuming it when dormant (prompted).
+@item @code{rig-dashboard}
+@tab @kbd{a l}
+@tab @code{gascity-session-logs}
+@tab Show the last TAIL entries of session TARGET’s log in ‘gascity-log-mode’.
+@item @code{rig-dashboard}
+@tab @kbd{a !}
+@tab @code{gascity-session-submit-at-point}
+@tab Submit a prompted message to the session/agent at point.
+@item @code{rig-dashboard}
+@tab @kbd{a S}
+@tab @code{gascity-agent-config-suspend-at-point}
+@tab Config-suspend the agent at point (confirmed).
+@item @code{rig-dashboard}
+@tab @kbd{a R}
+@tab @code{gascity-agent-config-resume-at-point}
+@tab Config-resume the agent at point (quick mutation).
+@item @code{rig-dashboard}
+@tab @kbd{a +}
+@tab @code{gascity-agent-add}
+@tab Scaffold a new city agent (all inputs prompted).
+@item @code{rig-dashboard}
 @tab @kbd{S}
 @tab @code{gascity-sling-dispatch}
 @tab Sling a bead/text or a formula, in one menu (DESIGN-write-actions §10).
@@ -353,6 +409,34 @@ omitted.  The semantic contract behind these tables is
 @tab @code{gascity-session-peek-at-point}
 @tab Show recent output of the session/agent at point without attaching.
 @item @code{agent-detail}
+@tab @kbd{a N}
+@tab @code{gascity-session-new}
+@tab Create a new session from TEMPLATE (prompted, never attaches).
+@item @code{agent-detail}
+@tab @kbd{a A}
+@tab @code{gascity-session-attach}
+@tab Attach to session TARGET, resuming it when dormant (prompted).
+@item @code{agent-detail}
+@tab @kbd{a l}
+@tab @code{gascity-session-logs}
+@tab Show the last TAIL entries of session TARGET’s log in ‘gascity-log-mode’.
+@item @code{agent-detail}
+@tab @kbd{a !}
+@tab @code{gascity-session-submit-at-point}
+@tab Submit a prompted message to the session/agent at point.
+@item @code{agent-detail}
+@tab @kbd{a S}
+@tab @code{gascity-agent-config-suspend-at-point}
+@tab Config-suspend the agent at point (confirmed).
+@item @code{agent-detail}
+@tab @kbd{a R}
+@tab @code{gascity-agent-config-resume-at-point}
+@tab Config-resume the agent at point (quick mutation).
+@item @code{agent-detail}
+@tab @kbd{a +}
+@tab @code{gascity-agent-add}
+@tab Scaffold a new city agent (all inputs prompted).
+@item @code{agent-detail}
 @tab @kbd{S}
 @tab @code{gascity-sling-dispatch}
 @tab Sling a bead/text or a formula, in one menu (DESIGN-write-actions §10).
@@ -398,48 +482,76 @@ omitted.  The semantic contract behind these tables is
 @tab Move cursor vertically up ARG lines.
 @item @code{agents}
 @tab @kbd{a n}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-session-nudge-at-point}
+@tab Nudge the session/agent at point with a prompted message, then refresh.
 @item @code{agents}
 @tab @kbd{a s}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-dashboard-suspend}
+@tab Suspend the agent or rig at point (‘s’, §5.3).
 @item @code{agents}
 @tab @kbd{a w}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-session-wake-at-point}
+@tab Wake the session/agent at point and refresh.
 @item @code{agents}
 @tab @kbd{a k}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-session-kill-at-point}
+@tab Force-kill the runtime of the session/agent at point and refresh.
 @item @code{agents}
 @tab @kbd{a D}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-session-drain-at-point}
+@tab Signal the session/agent at point to drain (wind down gracefully), then refresh.
 @item @code{agents}
 @tab @kbd{a r}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-dashboard-reset}
+@tab Reset the agent, or restart the rig, at point (‘R’, confirmed).
 @item @code{agents}
 @tab @kbd{a u}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-session-undrain-at-point}
+@tab Clear the drain flag on the session/agent at point and refresh.
 @item @code{agents}
 @tab @kbd{a t}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-tmux-at-point}
+@tab Attach to the tmux session of the agent at point.
 @item @code{agents}
 @tab @kbd{a d}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-dired-at-point}
+@tab Open Dired on the agent worktree or rig directory at point.
 @item @code{agents}
 @tab @kbd{a i}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-polecat-detail-at-point}
+@tab Open the detail view for the session/agent at point.
 @item @code{agents}
 @tab @kbd{a v}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-session-peek-at-point}
+@tab Show recent output of the session/agent at point without attaching.
+@item @code{agents}
+@tab @kbd{a N}
+@tab @code{gascity-session-new}
+@tab Create a new session from TEMPLATE (prompted, never attaches).
+@item @code{agents}
+@tab @kbd{a A}
+@tab @code{gascity-session-attach}
+@tab Attach to session TARGET, resuming it when dormant (prompted).
+@item @code{agents}
+@tab @kbd{a l}
+@tab @code{gascity-session-logs}
+@tab Show the last TAIL entries of session TARGET’s log in ‘gascity-log-mode’.
+@item @code{agents}
+@tab @kbd{a !}
+@tab @code{gascity-session-submit-at-point}
+@tab Submit a prompted message to the session/agent at point.
+@item @code{agents}
+@tab @kbd{a S}
+@tab @code{gascity-agent-config-suspend-at-point}
+@tab Config-suspend the agent at point (confirmed).
+@item @code{agents}
+@tab @kbd{a R}
+@tab @code{gascity-agent-config-resume-at-point}
+@tab Config-resume the agent at point (quick mutation).
+@item @code{agents}
+@tab @kbd{a +}
+@tab @code{gascity-agent-add}
+@tab Scaffold a new city agent (all inputs prompted).
 @item @code{agents}
 @tab @kbd{d}
 @tab @code{gascity-dired-at-point}
@@ -530,48 +642,76 @@ omitted.  The semantic contract behind these tables is
 @tab Move cursor vertically up ARG lines.
 @item @code{session-list}
 @tab @kbd{a n}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-session-nudge-at-point}
+@tab Nudge the session/agent at point with a prompted message, then refresh.
 @item @code{session-list}
 @tab @kbd{a s}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-dashboard-suspend}
+@tab Suspend the agent or rig at point (‘s’, §5.3).
 @item @code{session-list}
 @tab @kbd{a w}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-session-wake-at-point}
+@tab Wake the session/agent at point and refresh.
 @item @code{session-list}
 @tab @kbd{a k}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-session-kill-at-point}
+@tab Force-kill the runtime of the session/agent at point and refresh.
 @item @code{session-list}
 @tab @kbd{a D}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-session-drain-at-point}
+@tab Signal the session/agent at point to drain (wind down gracefully), then refresh.
 @item @code{session-list}
 @tab @kbd{a r}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-dashboard-reset}
+@tab Reset the agent, or restart the rig, at point (‘R’, confirmed).
 @item @code{session-list}
 @tab @kbd{a u}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-session-undrain-at-point}
+@tab Clear the drain flag on the session/agent at point and refresh.
 @item @code{session-list}
 @tab @kbd{a t}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-tmux-at-point}
+@tab Attach to the tmux session of the agent at point.
 @item @code{session-list}
 @tab @kbd{a d}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-dired-at-point}
+@tab Open Dired on the agent worktree or rig directory at point.
 @item @code{session-list}
 @tab @kbd{a i}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-polecat-detail-at-point}
+@tab Open the detail view for the session/agent at point.
 @item @code{session-list}
 @tab @kbd{a v}
-@tab @code{nil}
-@tab nil
+@tab @code{gascity-session-peek-at-point}
+@tab Show recent output of the session/agent at point without attaching.
+@item @code{session-list}
+@tab @kbd{a N}
+@tab @code{gascity-session-new}
+@tab Create a new session from TEMPLATE (prompted, never attaches).
+@item @code{session-list}
+@tab @kbd{a A}
+@tab @code{gascity-session-attach}
+@tab Attach to session TARGET, resuming it when dormant (prompted).
+@item @code{session-list}
+@tab @kbd{a l}
+@tab @code{gascity-session-logs}
+@tab Show the last TAIL entries of session TARGET’s log in ‘gascity-log-mode’.
+@item @code{session-list}
+@tab @kbd{a !}
+@tab @code{gascity-session-submit-at-point}
+@tab Submit a prompted message to the session/agent at point.
+@item @code{session-list}
+@tab @kbd{a S}
+@tab @code{gascity-agent-config-suspend-at-point}
+@tab Config-suspend the agent at point (confirmed).
+@item @code{session-list}
+@tab @kbd{a R}
+@tab @code{gascity-agent-config-resume-at-point}
+@tab Config-resume the agent at point (quick mutation).
+@item @code{session-list}
+@tab @kbd{a +}
+@tab @code{gascity-agent-add}
+@tab Scaffold a new city agent (all inputs prompted).
 @item @code{session-list}
 @tab @kbd{d}
 @tab @code{gascity-dired-at-point}
@@ -713,6 +853,34 @@ omitted.  The semantic contract behind these tables is
 @tab @code{gascity-session-peek-at-point}
 @tab Show recent output of the session/agent at point without attaching.
 @item @code{runs}
+@tab @kbd{a N}
+@tab @code{gascity-session-new}
+@tab Create a new session from TEMPLATE (prompted, never attaches).
+@item @code{runs}
+@tab @kbd{a A}
+@tab @code{gascity-session-attach}
+@tab Attach to session TARGET, resuming it when dormant (prompted).
+@item @code{runs}
+@tab @kbd{a l}
+@tab @code{gascity-session-logs}
+@tab Show the last TAIL entries of session TARGET’s log in ‘gascity-log-mode’.
+@item @code{runs}
+@tab @kbd{a !}
+@tab @code{gascity-session-submit-at-point}
+@tab Submit a prompted message to the session/agent at point.
+@item @code{runs}
+@tab @kbd{a S}
+@tab @code{gascity-agent-config-suspend-at-point}
+@tab Config-suspend the agent at point (confirmed).
+@item @code{runs}
+@tab @kbd{a R}
+@tab @code{gascity-agent-config-resume-at-point}
+@tab Config-resume the agent at point (quick mutation).
+@item @code{runs}
+@tab @kbd{a +}
+@tab @code{gascity-agent-add}
+@tab Scaffold a new city agent (all inputs prompted).
+@item @code{runs}
 @tab @kbd{i}
 @tab @code{gascity-runs-agent-detail}
 @tab Open the detail of the live worker at point (‘i’).
@@ -820,6 +988,34 @@ omitted.  The semantic contract behind these tables is
 @tab @kbd{a v}
 @tab @code{gascity-session-peek-at-point}
 @tab Show recent output of the session/agent at point without attaching.
+@item @code{run-detail}
+@tab @kbd{a N}
+@tab @code{gascity-session-new}
+@tab Create a new session from TEMPLATE (prompted, never attaches).
+@item @code{run-detail}
+@tab @kbd{a A}
+@tab @code{gascity-session-attach}
+@tab Attach to session TARGET, resuming it when dormant (prompted).
+@item @code{run-detail}
+@tab @kbd{a l}
+@tab @code{gascity-session-logs}
+@tab Show the last TAIL entries of session TARGET’s log in ‘gascity-log-mode’.
+@item @code{run-detail}
+@tab @kbd{a !}
+@tab @code{gascity-session-submit-at-point}
+@tab Submit a prompted message to the session/agent at point.
+@item @code{run-detail}
+@tab @kbd{a S}
+@tab @code{gascity-agent-config-suspend-at-point}
+@tab Config-suspend the agent at point (confirmed).
+@item @code{run-detail}
+@tab @kbd{a R}
+@tab @code{gascity-agent-config-resume-at-point}
+@tab Config-resume the agent at point (quick mutation).
+@item @code{run-detail}
+@tab @kbd{a +}
+@tab @code{gascity-agent-add}
+@tab Scaffold a new city agent (all inputs prompted).
 @item @code{run-detail}
 @tab @kbd{w}
 @tab @code{gascity-run-copy-id}
@@ -961,6 +1157,34 @@ omitted.  The semantic contract behind these tables is
 @tab @code{gascity-session-peek-at-point}
 @tab Show recent output of the session/agent at point without attaching.
 @item @code{health}
+@tab @kbd{a N}
+@tab @code{gascity-session-new}
+@tab Create a new session from TEMPLATE (prompted, never attaches).
+@item @code{health}
+@tab @kbd{a A}
+@tab @code{gascity-session-attach}
+@tab Attach to session TARGET, resuming it when dormant (prompted).
+@item @code{health}
+@tab @kbd{a l}
+@tab @code{gascity-session-logs}
+@tab Show the last TAIL entries of session TARGET’s log in ‘gascity-log-mode’.
+@item @code{health}
+@tab @kbd{a !}
+@tab @code{gascity-session-submit-at-point}
+@tab Submit a prompted message to the session/agent at point.
+@item @code{health}
+@tab @kbd{a S}
+@tab @code{gascity-agent-config-suspend-at-point}
+@tab Config-suspend the agent at point (confirmed).
+@item @code{health}
+@tab @kbd{a R}
+@tab @code{gascity-agent-config-resume-at-point}
+@tab Config-resume the agent at point (quick mutation).
+@item @code{health}
+@tab @kbd{a +}
+@tab @code{gascity-agent-add}
+@tab Scaffold a new city agent (all inputs prompted).
+@item @code{health}
 @tab @kbd{S}
 @tab @code{gascity-sling-dispatch}
 @tab Sling a bead/text or a formula, in one menu (DESIGN-write-actions §10).
@@ -1053,6 +1277,34 @@ omitted.  The semantic contract behind these tables is
 @tab @code{nil}
 @tab nil
 @item @code{cities}
+@tab @kbd{a N}
+@tab @code{nil}
+@tab nil
+@item @code{cities}
+@tab @kbd{a A}
+@tab @code{nil}
+@tab nil
+@item @code{cities}
+@tab @kbd{a l}
+@tab @code{nil}
+@tab nil
+@item @code{cities}
+@tab @kbd{a !}
+@tab @code{nil}
+@tab nil
+@item @code{cities}
+@tab @kbd{a S}
+@tab @code{nil}
+@tab nil
+@item @code{cities}
+@tab @kbd{a R}
+@tab @code{nil}
+@tab nil
+@item @code{cities}
+@tab @kbd{a +}
+@tab @code{nil}
+@tab nil
+@item @code{cities}
 @tab @kbd{S}
 @tab @code{gascity-sling-dispatch}
 @tab Sling a bead/text or a formula, in one menu (DESIGN-write-actions §10).
@@ -1138,6 +1390,34 @@ omitted.  The semantic contract behind these tables is
 @tab nil
 @item @code{rig-list}
 @tab @kbd{a v}
+@tab @code{nil}
+@tab nil
+@item @code{rig-list}
+@tab @kbd{a N}
+@tab @code{nil}
+@tab nil
+@item @code{rig-list}
+@tab @kbd{a A}
+@tab @code{nil}
+@tab nil
+@item @code{rig-list}
+@tab @kbd{a l}
+@tab @code{nil}
+@tab nil
+@item @code{rig-list}
+@tab @kbd{a !}
+@tab @code{nil}
+@tab nil
+@item @code{rig-list}
+@tab @kbd{a S}
+@tab @code{nil}
+@tab nil
+@item @code{rig-list}
+@tab @kbd{a R}
+@tab @code{nil}
+@tab nil
+@item @code{rig-list}
+@tab @kbd{a +}
 @tab @code{nil}
 @tab nil
 @item @code{rig-list}
@@ -1241,6 +1521,34 @@ omitted.  The semantic contract behind these tables is
 @tab @code{nil}
 @tab nil
 @item @code{convoy-list}
+@tab @kbd{a N}
+@tab @code{nil}
+@tab nil
+@item @code{convoy-list}
+@tab @kbd{a A}
+@tab @code{nil}
+@tab nil
+@item @code{convoy-list}
+@tab @kbd{a l}
+@tab @code{nil}
+@tab nil
+@item @code{convoy-list}
+@tab @kbd{a !}
+@tab @code{nil}
+@tab nil
+@item @code{convoy-list}
+@tab @kbd{a S}
+@tab @code{nil}
+@tab nil
+@item @code{convoy-list}
+@tab @kbd{a R}
+@tab @code{nil}
+@tab nil
+@item @code{convoy-list}
+@tab @kbd{a +}
+@tab @code{nil}
+@tab nil
+@item @code{convoy-list}
 @tab @kbd{S}
 @tab @code{gascity-sling-dispatch}
 @tab Sling a bead/text or a formula, in one menu (DESIGN-write-actions §10).
@@ -1326,6 +1634,34 @@ omitted.  The semantic contract behind these tables is
 @tab nil
 @item @code{order-list}
 @tab @kbd{a v}
+@tab @code{nil}
+@tab nil
+@item @code{order-list}
+@tab @kbd{a N}
+@tab @code{nil}
+@tab nil
+@item @code{order-list}
+@tab @kbd{a A}
+@tab @code{nil}
+@tab nil
+@item @code{order-list}
+@tab @kbd{a l}
+@tab @code{nil}
+@tab nil
+@item @code{order-list}
+@tab @kbd{a !}
+@tab @code{nil}
+@tab nil
+@item @code{order-list}
+@tab @kbd{a S}
+@tab @code{nil}
+@tab nil
+@item @code{order-list}
+@tab @kbd{a R}
+@tab @code{nil}
+@tab nil
+@item @code{order-list}
+@tab @kbd{a +}
 @tab @code{nil}
 @tab nil
 @item @code{order-list}
@@ -1417,6 +1753,34 @@ omitted.  The semantic contract behind these tables is
 @tab @code{nil}
 @tab nil
 @item @code{dolt-list}
+@tab @kbd{a N}
+@tab @code{nil}
+@tab nil
+@item @code{dolt-list}
+@tab @kbd{a A}
+@tab @code{nil}
+@tab nil
+@item @code{dolt-list}
+@tab @kbd{a l}
+@tab @code{nil}
+@tab nil
+@item @code{dolt-list}
+@tab @kbd{a !}
+@tab @code{nil}
+@tab nil
+@item @code{dolt-list}
+@tab @kbd{a S}
+@tab @code{nil}
+@tab nil
+@item @code{dolt-list}
+@tab @kbd{a R}
+@tab @code{nil}
+@tab nil
+@item @code{dolt-list}
+@tab @kbd{a +}
+@tab @code{nil}
+@tab nil
+@item @code{dolt-list}
 @tab @kbd{S}
 @tab @code{gascity-sling-dispatch}
 @tab Sling a bead/text or a formula, in one menu (DESIGN-write-actions §10).
@@ -1502,6 +1866,34 @@ omitted.  The semantic contract behind these tables is
 @tab nil
 @item @code{events}
 @tab @kbd{a v}
+@tab @code{nil}
+@tab nil
+@item @code{events}
+@tab @kbd{a N}
+@tab @code{nil}
+@tab nil
+@item @code{events}
+@tab @kbd{a A}
+@tab @code{nil}
+@tab nil
+@item @code{events}
+@tab @kbd{a l}
+@tab @code{nil}
+@tab nil
+@item @code{events}
+@tab @kbd{a !}
+@tab @code{nil}
+@tab nil
+@item @code{events}
+@tab @kbd{a S}
+@tab @code{nil}
+@tab nil
+@item @code{events}
+@tab @kbd{a R}
+@tab @code{nil}
+@tab nil
+@item @code{events}
+@tab @kbd{a +}
 @tab @code{nil}
 @tab nil
 @item @code{events}
@@ -1597,6 +1989,34 @@ omitted.  The semantic contract behind these tables is
 @tab @code{nil}
 @tab nil
 @item @code{mail-inbox}
+@tab @kbd{a N}
+@tab @code{nil}
+@tab nil
+@item @code{mail-inbox}
+@tab @kbd{a A}
+@tab @code{nil}
+@tab nil
+@item @code{mail-inbox}
+@tab @kbd{a l}
+@tab @code{nil}
+@tab nil
+@item @code{mail-inbox}
+@tab @kbd{a !}
+@tab @code{nil}
+@tab nil
+@item @code{mail-inbox}
+@tab @kbd{a S}
+@tab @code{nil}
+@tab nil
+@item @code{mail-inbox}
+@tab @kbd{a R}
+@tab @code{nil}
+@tab nil
+@item @code{mail-inbox}
+@tab @kbd{a +}
+@tab @code{nil}
+@tab nil
+@item @code{mail-inbox}
 @tab @kbd{R}
 @tab @code{gascity-mail-reply-at-point}
 @tab Reply to the message at point — compose the body, then send to its sender.
@@ -1678,6 +2098,34 @@ omitted.  The semantic contract behind these tables is
 @tab nil
 @item @code{mail-thread}
 @tab @kbd{a v}
+@tab @code{nil}
+@tab nil
+@item @code{mail-thread}
+@tab @kbd{a N}
+@tab @code{nil}
+@tab nil
+@item @code{mail-thread}
+@tab @kbd{a A}
+@tab @code{nil}
+@tab nil
+@item @code{mail-thread}
+@tab @kbd{a l}
+@tab @code{nil}
+@tab nil
+@item @code{mail-thread}
+@tab @kbd{a !}
+@tab @code{nil}
+@tab nil
+@item @code{mail-thread}
+@tab @kbd{a S}
+@tab @code{nil}
+@tab nil
+@item @code{mail-thread}
+@tab @kbd{a R}
+@tab @code{nil}
+@tab nil
+@item @code{mail-thread}
+@tab @kbd{a +}
 @tab @code{nil}
 @tab nil
 @item @code{mail-thread}

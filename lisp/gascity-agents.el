@@ -126,17 +126,43 @@ RESOLVE gets the payload, REJECT the failure text."
         (and (stringp name) (string-match "\\`\\(.+\\)-[0-9]+\\'" name)
              (gethash (match-string 1 name) providers)))))
 
+(defun gascity-agents--config-suspended (agent-list)
+  "Return a predicate over row names for AGENT-LIST's suspended configs.
+AGENT-LIST is the `gc agent list' payload.  The predicate answers non-nil
+for a name whose configured entry (its `qualified_name' or city-scoped
+`name') is `suspended', accepting a trailing `-N' pool-instance suffix on
+the queried name.  A config-suspended agent therefore reads `suspended'
+even when only its live session observes it, the same normalization the
+config verbs apply.  Pure; never calls gc."
+  (let ((suspended (make-hash-table :test 'equal)))
+    (dolist (entry (append (alist-get 'agents agent-list) nil))
+      (when (alist-get 'suspended entry)
+        (dolist (name (list (alist-get 'qualified_name entry)
+                            (alist-get 'name entry)))
+          (when (stringp name)
+            (puthash name t suspended)))))
+    (lambda (name)
+      (and (stringp name)
+           (or (gethash name suspended)
+               (and (string-match "\\`\\(.+\\)-[0-9]+\\'" name)
+                    (gethash (match-string 1 name) suspended)))))))
+
 (defun gascity-agents--rows (data now)
   "Return the agent plists of the payloads DATA at NOW, stalled first.
 DATA is a plist (:status :sessions :agents :work) of payloads (any may
 be nil).  Each plist also carries :provider filled from `gc agent
-list' when the agent has no session."
+list' when the agent has no session, and its state joins `gc agent
+list''s `suspended' flag so config suspension is visible for an agent
+that `gc status' does not observe."
   (let* ((status (plist-get data :status))
          (sessions (append (alist-get 'sessions (plist-get data :sessions)) nil))
          (beads (plist-get (plist-get data :work) :beads))
          (socket (gascity-resolve-tmux-socket (alist-get 'city_name status) 'no-probe))
          (providers (gascity-agents--providers (plist-get data :agents)))
-         (rows (gascity-dashboard--agents status sessions beads socket now)))
+         (config-suspended (gascity-agents--config-suspended
+                            (plist-get data :agents)))
+         (rows (gascity-dashboard--agents status sessions beads socket now
+                                          config-suspended)))
     (sort (mapcar (lambda (a)
                     (plist-put (copy-sequence a) :provider
                                (gascity-agents--provider a providers)))
@@ -550,6 +576,12 @@ With CACHED (opening the view), fresh store entries answer at once."
   :parent gascity-tabulated-base-map
   "g"   #'gascity-agents-refresh
   "/"   #'gascity-agents-filter
+  ;; The `a' agent/rig verb prefix of the vui views, also bound in this
+  ;; agent-only flat list (plan §7) so the session/agent porcelain keys
+  ;; (`a N', `a A', `a l', `a !', `a S', `a R', `a +') are one keystroke
+  ;; pattern wherever an agent row exists.  The single-letter aliases
+  ;; below keep their old meanings (the sanctioned agent-only exception).
+  "a"   'gascity-agent-prefix
   "RET" #'gascity-tmux-at-point
   "t"   #'gascity-tmux-at-point
   "i"   #'gascity-polecat-detail-at-point

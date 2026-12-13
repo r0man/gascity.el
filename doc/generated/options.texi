@@ -145,6 +145,9 @@ are in @ref{Customization and Theming}; this table only enumerates them.
 @item @code{gascity-runs-history-page}
 @tab @code{20}
 @tab @code{integer}
+@item @code{gascity-session-logs-tail}
+@tab @code{50}
+@tab @code{integer}
 @item @code{gascity-sling-var-readers}
 @tab @code{nil}
 @tab @code{alist}

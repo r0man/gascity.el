@@ -1332,6 +1332,11 @@ a live stream that is down."
   "g"   #'gascity-session-list-refresh
   ;; `W' (watch) toggles the city's live event stream (§5.1).
   "W"   #'gascity-live-toggle
+  ;; The `a' agent/rig verb prefix, as in the vui views and the Agents
+  ;; table (plan §7): the session/agent porcelain keys (`a N', `a A',
+  ;; `a l', `a !', `a S', `a R', `a +') work here too.  Additive: the
+  ;; single-letter aliases keep their old meanings.
+  "a"   'gascity-agent-prefix
   "/"   #'gascity-session-list-filter
   "d"   #'gascity-dired-at-point
   "t"   #'gascity-tmux-at-point

@@ -103,14 +103,17 @@ SESSION is a raw `gc session list' row or a typed `gascity-session'."
       (gascity-session-last-active session)
     (alist-get 'last_active session)))
 
-(defun gascity-status--agent-state (agent session bead now &optional partial)
+(defun gascity-status--agent-state (agent session bead now &optional partial
+                                           config-suspended)
   "Return the one normalized state for an agent.
 AGENT is a raw `gc status' / `gc rig status' alist, or nil for an agent
 known only by its live session.  SESSION is its session (a raw `gc session
 list' row or a typed `gascity-session'), nil when there is none.  BEAD is
 the in-progress bead it holds, nil when none.  NOW is the current time and
 PARTIAL non-nil when gc reports the status probe did not answer for every
-agent.
+agent.  CONFIG-SUSPENDED non-nil says the agent's durable configuration is
+suspended (`gc agent list' `suspended', not `gc status'), so the row is
+`suspended' even while its session is live.
 
 The states are `suspended', `unknown', `stalled', `stopped', `idle' and
 `running'.  A live session is evidence the agent is alive and outranks a
@@ -126,7 +129,7 @@ cockpit, the Agents view and the rig dashboard agree (ec-elkm5.10).  Pure."
          (age (and active (gascity-ui-parse-time active)
                    (- now (gascity-ui-parse-time active)))))
     (cond
-     ((and agent (alist-get 'suspended agent)) 'suspended)
+     ((or config-suspended (and agent (alist-get 'suspended agent))) 'suspended)
      (live
       (if (or bead (not age)
               (<= age (gascity-status--agent-idle-threshold)))

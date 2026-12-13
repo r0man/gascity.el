@@ -289,6 +289,53 @@ terminal buffer when one was raised, else nil."
               status-off eldoc-city))))
         nil))))
 
+(defun gascity-terminal--install-session-buffer (buffer store city)
+  "Install gascity's terminal wiring in BUFFER, a session terminal.
+STORE, when non-nil, is the agent's rig store directory: it scopes the
+buffer's `project' root (`gascity-terminal--project-root').  CITY is
+the city the bead-id eldoc resolves against, captured by the caller
+before the spawn; nil installs nothing.  The shared post-spawn install
+of every session terminal: the I/O-free `project', the gascity attach
+keys and the city bead eldoc.  No tmux status mirror is installed here
+— the gc-attach path has not resolved a tmux session or socket.
+Returns BUFFER."
+  (when (buffer-live-p buffer)
+    (gascity-context-install-project
+     buffer (gascity-terminal--project-root
+             (buffer-local-value 'default-directory buffer) store))
+    (gascity-terminal--install-keys buffer)
+    (gascity-terminal--beads-integrate buffer city))
+  buffer)
+
+(defun gascity-terminal-run-session-command (argv target dir)
+  "Run the gc session-attach ARGV for TARGET in a terminal buffer.
+ARGV is the local argv built by `gascity-session-attach' (a local
+`gc session attach' or a local `ssh -t HOST gc session attach').
+DIR is the city directory the attach came from — local, or remote for
+an ssh-family city.  The terminal client is spawned through
+`beads-terminal-run' (vterm > eat > term), from DIR for a local city
+and from `\"~/\"' for a remote one so the spawn never does TRAMP I/O;
+the buffer's `default-directory' is then pinned to DIR.  The buffer
+gets the shared session install (`gascity-terminal--install-session-buffer')
+and the host-qualified `*gc-agent-TARGET*' name.  Returns the terminal
+buffer; the command loop never waits (D9, plan §3)."
+  (unless (and target (stringp target) (not (string-empty-p target)))
+    (user-error "No session for this agent"))
+  (let* ((dir (file-name-as-directory dir))
+         (remote (and (file-remote-p dir) dir))
+         (city (or (bound-and-true-p gascity-beads-eldoc--scope) dir))
+         (buf-name (gascity-remote-buffer-name
+                    (format "*gc-agent-%s*" target) nil city))
+         (buf (beads-terminal-run argv buf-name (if remote "~/" dir))))
+    (when (buffer-live-p buf)
+      ;; A remote city's local ssh spawned from `"~/"', but the buffer
+      ;; belongs to the city: pin it there for eldoc, project and later
+      ;; commands.  A local city pins the directory it spawned from.
+      (with-current-buffer buf
+        (setq default-directory dir)))
+    (gascity-terminal--install-session-buffer buf nil city)
+    buf))
+
 (defun gascity-terminal--attach-finish (result session socket dir store remote
 buf-name term host-dir status-off eldoc-city)
   "Open the attach terminal after the pre-step answered RESULT.
@@ -333,12 +380,8 @@ in the echo area, never signals."
                         (file-name-as-directory
                          (concat (gascity-remote-prefix remote) host-dir))
                       remote))))
+          (gascity-terminal--install-session-buffer buf store eldoc-city)
           (when (buffer-live-p buf)
-            (gascity-context-install-project
-             buf (gascity-terminal--project-root
-                  (buffer-local-value 'default-directory buf) store))
-            (gascity-terminal--install-keys buf)
-            (gascity-terminal--beads-integrate buf eldoc-city)
             (gascity-terminal--status-install buf session socket remote
                                               status-off))
           buf))))))
