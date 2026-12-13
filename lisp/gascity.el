@@ -22,9 +22,10 @@
 ;; command layer (`gascity-command' on beads.el's `beads-meta') is used
 ;; only as the execution + parse layer — it runs `gc' commands and
 ;; decodes their `--json' output — not as an auto-generated UI.
-;; Transient menus, where present (the `gascity' dispatcher), are a
-;; command-dispatch backend, not the primary interface.  Bead UI is
-;; delegated to beads.el.
+;; Transient menus, where present (`gascity-dispatch', bound to `?' in
+;; every view and to `M-x gascity-dispatch'), are a command-dispatch
+;; backend, not the primary interface.  Bead UI is delegated to
+;; beads.el.
 ;;
 ;; This entry point loads the porcelain: the gc -> JSON bridge
 ;; (`gascity-reader', sync and async), the command layer
@@ -117,19 +118,19 @@ passed to `format'.  Honours `gascity-enable-debug' and
         (let ((inhibit-read-only t))
           (insert line))))))
 
-;;; Dispatcher
+;;; Front door
 
 ;;;###autoload (autoload 'gascity "gascity" nil t)
 (defun gascity ()
-  "Open the Gas City dispatch menu (`gascity-dispatch', also `?').
-A thin front door to the one hand-written verb menu: `?' in every
-gascity view and `M-x gascity' open the same `gascity-dispatch', whose
-Jump group reaches every porcelain view and whose Agent/Work/City
-groups route the mutating actions.  The duplicated verb keys of the
-old standalone `gascity' transient are gone (F4,
-plans/ux/magit-parity-plan.md §4.3)."
+  "Open the Gas City cockpit (`gascity-dashboard').
+The package front door: like `M-x gascity-dashboard', it resolves the
+city from the invocation directory and opens its cockpit.  The one
+hand-written verb menu is `gascity-dispatch', bound to `?' in every
+gascity view and still reachable as `M-x gascity-dispatch'; its Jump
+group reaches every porcelain view and its Agent/Work/City groups route
+the mutating actions (F4, plans/ux/magit-parity-plan.md §4.3)."
   (interactive)
-  (call-interactively #'gascity-dispatch))
+  (call-interactively #'gascity-dashboard))
 
 (provide 'gascity)
 ;;; gascity.el ends here

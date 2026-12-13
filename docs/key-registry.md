@@ -151,7 +151,9 @@ views and asserts both the single letters and the `a` prefix there.
 
 ## One dispatch (F4)
 
-`M-x gascity` and `?` open the same hand-written verb menu,
-`gascity-dispatch`; its Jump group reaches every porcelain view and its
-Agent/Work/City groups route the mutating actions. There is no second,
-differently-keyed `gascity` transient.
+`M-x gascity` opens the city cockpit (`gascity-dashboard`), the package
+front door. The one hand-written verb menu is `gascity-dispatch`, raised
+by `M-x gascity-dispatch` and by `?` in every view; its Jump group
+reaches every porcelain view and its Agent/Work/City groups route the
+mutating actions. There is no second, differently-keyed `gascity`
+transient.

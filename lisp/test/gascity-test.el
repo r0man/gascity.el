@@ -8603,10 +8603,10 @@ buffer."
         (kill-buffer "*gascity-dashboard-fake*")))))
 
 (ert-deftest gascity-test-dashboard-wiring ()
-  "The dashboard is wired as an entry point: the command is interactive
-and the one `gascity-dispatch' menu (`?' and `M-x gascity') lists it
-under `j j' (cockpit); `j d' reaches the Dolt list alone (F4,
-dashboard-v3 P0).
+  "The dashboard is wired as an entry point: the command is interactive,
+the `M-x gascity' front door opens it, and the one `gascity-dispatch'
+menu (`?') lists it under `j j' (cockpit); `j d' reaches the Dolt list
+alone (F4, dashboard-v3 P0).
 The suffix is located by its KEY string: transient >= 0.12 dropped the
 numeric-coordinate LOC form (a list's second element is now a child
 key/command, not an index), while a bare key string works across the
@@ -8715,8 +8715,9 @@ the directory it was opened for."
   (require 'gascity-action)
   (require 'gascity-tabulated)
   (require 'gascity-dashboard)
-  ;; `gascity' is no longer a transient prefix: it is a thin front door
-  ;; to `gascity-dispatch' (F4), which stays in the list below.
+  ;; `gascity' is no longer a transient prefix: it opens the cockpit,
+  ;; while `gascity-dispatch' (also `?') stays the one menu in the
+  ;; list below (F4).
   (dolist (prefix '(gascity-sling-dispatch gascity-rig-dispatch
                     gascity-session-dispatch gascity-lifecycle-dispatch
                     gascity-bead-dispatch gascity-mail-dispatch
@@ -8761,29 +8762,25 @@ auto-discover (ga-br1av)."
       (delete-directory city t)
       (clrhash gascity-context--root-cache))))
 
-(ert-deftest gascity-test-menu-suffix-runs-in-switched-project ()
-  "A suffix of the `gascity' front door opened from `project-switch-project'
-runs in the chosen project, although the menu returns before the
-suffix is picked.  `M-x gascity' delegates to `gascity-dispatch' (F4),
-so the cockpit is reached through its jump group (`j j')."
+(ert-deftest gascity-test-front-door-opens-city-of-switched-project ()
+  "The `M-x gascity' front door opened from `project-switch-project'
+opens the chosen project's city cockpit directly, with no dispatch
+menu level in between (ga-dicy1).  The cockpit itself honours
+`project-current-directory-override'."
   (let ((home (file-name-as-directory (make-temp-file "gascity-home" t)))
-        (city (file-name-as-directory (make-temp-file "gascity-city" t)))
-        (map (make-sparse-keymap))
-        seen)
+        (city (file-name-as-directory (make-temp-file "gascity-city" t))))
     (unwind-protect
-        (cl-letf (((symbol-function 'gascity-dashboard)
-                   (lambda () (interactive) (push default-directory seen))))
-          (keymap-set map "<f12>" #'gascity)
-          (with-current-buffer (window-buffer)
-            (let ((default-directory home)
-                  (overriding-local-map map))
-              (setq-local default-directory home)
-              (let ((project-current-directory-override city))
-                (execute-kbd-macro (kbd "<f12>")))
-              (execute-kbd-macro (kbd "j j"))))
-          (should (equal seen (list city))))
+        (progn
+          (write-region "" nil (expand-file-name "city.toml" city))
+          (clrhash gascity-context--root-cache)
+          (should (equal (gascity-test--view-directory 'gascity home city)
+                         city))
+          (with-temp-buffer
+            (setq default-directory home)
+            (should-error (funcall 'gascity) :type 'user-error)))
       (delete-directory home t)
-      (delete-directory city t))))
+      (delete-directory city t)
+      (clrhash gascity-context--root-cache))))
 
 ;;; XDG_RUNTIME_DIR default for locally spawned gc (ga-x40e)
 ;;

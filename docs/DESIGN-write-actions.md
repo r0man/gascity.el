@@ -448,9 +448,10 @@ gascity contributes no competing binding there (see
 `gascity-bead-dispatch` inner keys: `s` sling · `c` close · `o` note · `p`
 priority · `u` status · `a` assign · `r` reopen · `n` create · `v` visit
 (beads.el). `gascity-mail-dispatch` inner keys: `r` read · `R` reply · `s`
-send · `a` archive · `u` unread. `M-x gascity` no longer has its own verb
-groups: it is a thin front door to `gascity-dispatch` (`?`), the one
-hand-written verb menu (F4, plans/ux/magit-parity-plan.md §4.3).
+send · `a` archive · `u` unread. `M-x gascity` opens the city cockpit;
+the one hand-written verb menu is `gascity-dispatch` (`?`, and
+`M-x gascity-dispatch`), reached from every view (F4,
+plans/ux/magit-parity-plan.md §4.3).
 
 ### Cross-package key registry (F1)
 
