@@ -293,6 +293,13 @@ commands (see `beads-thing-define-keys'), `?' opens the dispatch and
 ;; this map (DESIGN-write-actions.md §10).
 (keymap-set gascity-section-mode-map "C-c b" #'gascity-bead-show-at-point)
 
+;; `C-c s' opens a shell in the city directory (ghostel on a remote city,
+;; so the login shell and profile are the host's).  A plain shell is not
+;; an at-point verb: it belongs to the view/city, like `W' and `/'.  The
+;; terminal attach buffers' `C-c s' (the scroll sub-mode) is a different
+;; keymap and is unaffected.
+(keymap-set gascity-section-mode-map "C-c s" #'gascity-shell)
+
 ;;; The `a' agent/rig verb prefix (F1)
 ;;
 ;; A view that can also show beads must not give `d'/`s'/`w'/`i'/`t'/

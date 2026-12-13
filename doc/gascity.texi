@@ -625,14 +625,19 @@ open a row's inline detail), act on it with @key{RET}, and reload with
 @kbd{j} jumps to another view.  These keys are shared by every gascity
 buffer; they are described once in @ref{Buffers and Navigation}.
 
-@section The dispatcher
+@section The front door and the dispatch menu
 
 @fnindex gascity
+@fnindex gascity-dashboard
+@cindex front door
 @cindex dispatcher
 @cindex transient
-Outside a gascity buffer, @kbd{M-x gascity} raises a command-dispatch
-menu: the left columns open the porcelain views --- @kbd{h} the
-cockpit, the @strong{Lists} column the tabulated lists --- and the
+Outside a gascity buffer, @kbd{M-x gascity} opens the city cockpit ---
+the same entry point as @kbd{M-x gascity-dashboard} (@pxref{The
+Cockpit}).  The one command-dispatch menu is @code{gascity-dispatch}:
+raise it with @kbd{M-x gascity-dispatch} or, inside any view, with
+@kbd{?}.  Its left columns open the porcelain views (@kbd{j j} the
+cockpit, the @strong{Lists} column the tabulated lists) and its
 @strong{Dispatch} column routes the mutating actions, prompting for
 their arguments (@pxref{Actions}).  Inside a view, @kbd{?} is the
 better menu: it lists every verb under the key it has in the views
@@ -681,7 +686,12 @@ The six tabulated lists (@pxref{Tabulated Lists}).
 @fnindex gascity-mode-line-mode
 The global, opt-in mode-line lighter (@pxref{The Mode-Line Lighter}).
 @item gascity
-The dispatcher transient.
+@fnindex gascity
+The city cockpit front door (the same view as @code{gascity-dashboard}).
+@item gascity-dispatch
+@fnindex gascity-dispatch
+The one dispatch menu of every gascity verb and view (also @kbd{?} in
+every view; @pxref{The ? dispatch}).
 @end table
 
 @menu
@@ -705,12 +715,12 @@ Make sure @command{gc} is on @code{PATH} and the city is running.  No
 reachable @command{gc} is not fatal: each failed section shows one
 retry line and the others keep working (@pxref{Requirements}).
 @item
-Open the cockpit.  @code{gascity-dashboard} resolves the city by
-walking up from @code{default-directory} for @file{city.toml}, so run
-it from inside the city tree.  @kbd{M-x gascity} raises the dispatcher
-transient instead, whose @strong{City} column starts and stops the city
-(@pxref{The Cockpit}, @pxref{Actions}, @pxref{Customization and
-Theming}).
+Open the cockpit.  @kbd{M-x gascity} and @code{gascity-dashboard}
+resolve the city by walking up from @code{default-directory} for
+@file{city.toml}, so run either from inside the city tree.  The
+@kbd{M-x gascity-dispatch} menu (or @kbd{?} in a view) is the one verb
+menu; its @strong{City} column starts and stops the city (@pxref{The
+Cockpit}, @pxref{Actions}, @pxref{Customization and Theming}).
 @end enumerate
 
 Inside any gascity buffer one set of keys means the same thing:
@@ -1654,6 +1664,21 @@ toggles @code{gascity-terminal-scroll-mode}, which translates the Emacs
 scroll keys into copy-mode sequences so the agent receives no keys.
 @xref{Actions}.
 
+@cindex shell
+@cindex ghostel
+@fnindex gascity-shell
+@kindex C-c s
+For a shell rather than an agent's session, @kbd{C-c s}
+(@code{gascity-shell}) opens a ghostel terminal in the city directory
+(in a view, next to @kbd{C-c b}).  On a remote city it is the remote
+user's login shell over TRAMP, so the host's profile is sourced; the
+login shell is resolved from the host's @file{/etc/passwd}, with
+@code{gascity-remote-shell-fallback} as the last resort.  vterm also
+supports TRAMP (@code{vterm-tramp-shells}) and receives the same
+login-shell fallback, but its remote PTY spawn can hang on some hosts;
+ghostel remains the recommended remote terminal.  @kbd{M-x ghostel-new}
+in a remote city works the same way as @kbd{C-c s} does.
+
 @shot{terminal-attach-default, A terminal buffer attached to a fixture tmux session (built-in default theme)}
 
 @c ====================================================================
@@ -1872,6 +1897,16 @@ a remote path is pure string work.
 Supported for the ssh-based TRAMP methods (@code{ssh}, @code{sshx},
 @code{scp}, @code{scpx}); other methods and multi-hop names signal a
 clear error.
+@item
+@kbd{C-c s} (@code{gascity-shell}) and @kbd{M-x ghostel-new} open a
+ghostel terminal at the city root with the remote user's login shell
+over TRAMP, so the host's profile is sourced.  Ghostel's own
+@code{getent} probe is backed by a direct @file{/etc/passwd} read and
+@code{gascity-remote-shell-fallback}; explicit
+@code{ghostel-tramp-shells} entries (a shell, fallback, arguments or
+catch-all) are never rewritten.  vterm supports TRAMP too and gets the
+same stock-entry login-shell fallback, but its remote PTY path can hang
+on some hosts; ghostel remains the recommended remote terminal.
 @end itemize
 
 @node Transport
@@ -3859,6 +3894,19 @@ down returns to the live tail.  Both are restored when the terminal
 buffer is killed.  Set this variable to nil to keep tmux's defaults.
 @end defvr
 
+@cindex remote shell fallback
+@vindex gascity-remote-shell-fallback
+@defvr {User Option} gascity-remote-shell-fallback
+Programs tried, in order, for a remote shell ghostel cannot resolve
+from the host.  Only consulted for a TRAMP city, only when the method's
+@code{ghostel-tramp-shells} entry is the stock @code{login-shell} with
+no fallback of its own (and no catch-all entry), and only after the
+host's @file{/etc/passwd} login shell is unusable for a
+login+interactive start.  Absolute entries are probed on the host; a
+bare name is assumed to be on the remote @env{PATH}.  The first usable
+entry is started login+interactive, so the remote profile is sourced.
+@end defvr
+
 The wheel itself depends on the backend: ghostel and eat report mouse
 events natively, so the wheel scrolls the transcript through tmux
 whenever the agent's own interface has not claimed the mouse.  vterm
@@ -4810,6 +4858,13 @@ Toggle the thing at point: fold or unfold a section, expand or collapse
 a fold row, or open or close an inline drawer.
 @end deffn
 
+@deffn {Command} gascity
+@fnindex gascity
+The package front door: open the city cockpit, the same view as
+@code{gascity-dashboard}.  The one verb menu is @code{gascity-dispatch}
+(@pxref{The ? dispatch}).
+@end deffn
+
 @deffn {Command} gascity-dispatch
 @fnindex gascity-dispatch
 @kindex ?
@@ -4921,6 +4976,16 @@ Attach a terminal to the agent's tmux session
 @kindex a d
 @kindex d @r{(agent-only)}
 Open the agent's working directory in Dired.
+@end deffn
+
+@deffn {Command} gascity-shell
+@fnindex gascity-shell
+@kindex C-c s
+Start a shell in the city directory (with a prefix argument, read the
+directory).  A remote city uses ghostel with the remote user's login
+shell over TRAMP; a local city uses ghostel when it is installed and
+beads.el's terminal backend otherwise.  A remote shell without ghostel
+is an error, never a silent local shell.
 @end deffn
 
 @deffn {Command} gascity-polecat-detail-at-point

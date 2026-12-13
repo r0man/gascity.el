@@ -176,7 +176,9 @@ in. `gascity-bead-show` maps the prefix to that rig's `path` and binds
 
 ## 5. gc CLI → UI map
 
-**Main transient** (`M-x gascity`, suggested groups):
+**Front door** (`M-x gascity`): opens the city cockpit, the same view as
+`gascity-dashboard`.  The one hand-written verb menu (`M-x gascity-dispatch`,
+`?` in views) suggests these groups:
 
 - *Overview*: `s` status (vui dashboard) · `D` doctor · `i` info/version
 - *Rigs*: `r` rig… (list/status/add/suspend/resume/restart) · `l` rig list (tabulated)
@@ -329,8 +331,8 @@ delivered and verified against a live town; it is already a usable porcelain.
    it out unless a view truly needs the tree. Decision: **vui-only** for status.
 3. **sesman** — gastown.el used sesman 0.3.2 to associate buffers with sessions.
    Reuse for linking a code buffer ↔ its rig/polecat? Defer to P4+.
-4. **Naming of the entry command** — `M-x gascity` (prefix transient). A short
-   alias?
+4. **Naming of the entry command** — `M-x gascity` opens the city cockpit;
+   the one verb menu is `gascity-dispatch` (`?`).
 5. **Async transport** — *Resolved.* `gascity-reader-read-async` (make-process,
    separate stderr) backs `vui-use-async`; the status dashboard never blocks.
 6. **City vs rig scope** — many gc commands are city-wide; some rig-scoped. The

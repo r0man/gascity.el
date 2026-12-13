@@ -425,7 +425,7 @@ don’t collide with view keys):
 | runs | `F` follow → `gascity-run-show` on the run at point (the launch offer's persistent twin; ga-40tbg.4) |
 | run detail | `I` inspect (toggle the step inspector / the member drawer) · `w` copy id (step, iteration or member root) · `!` diagnose the failed step (run-view-v2 §3) · `o` open artifact · `B` browse the web dashboard · `Y` copy the run URL · `T` the `needs` tree (run-view-v3 §B/§C/§E3) |
 | mail inbox | `r` read · `R` reply · `a` archive · `u` mark-unread · `c`→ `gascity-mail-dispatch` (adds send) |
-| every vui + tabulated view | `C-c b` → `gascity-bead-show-at-point` (opens the bead id at point in its owning store; the same prefix→store map as beads eldoc, so the command agrees with eldoc. `C-c` is otherwise unused in these maps; D3) |
+| every vui + tabulated view | `C-c b` → `gascity-bead-show-at-point` (opens the bead id at point in its owning store; the same prefix→store map as beads eldoc, so the command agrees with eldoc. `C-c` is otherwise unused in these maps; D3) · `C-c s` → `gascity-shell` (a ghostel shell in the city directory — the remote login shell over TRAMP on a remote city. The terminal attach buffers' `C-c s` is the scroll sub-mode in a different keymap, unaffected; ga-9m5t8) |
 | (bead refs everywhere) | `S` sling/route shortcut (→ `gascity-sling-dispatch`) |
 
 The run detail's `w` is the one recorded reuse: its rows are bead refs, so
@@ -448,9 +448,10 @@ gascity contributes no competing binding there (see
 `gascity-bead-dispatch` inner keys: `s` sling · `c` close · `o` note · `p`
 priority · `u` status · `a` assign · `r` reopen · `n` create · `v` visit
 (beads.el). `gascity-mail-dispatch` inner keys: `r` read · `R` reply · `s`
-send · `a` archive · `u` unread. `M-x gascity` no longer has its own verb
-groups: it is a thin front door to `gascity-dispatch` (`?`), the one
-hand-written verb menu (F4, plans/ux/magit-parity-plan.md §4.3).
+send · `a` archive · `u` unread. `M-x gascity` opens the city cockpit;
+the one hand-written verb menu is `gascity-dispatch` (`?`, and
+`M-x gascity-dispatch`), reached from every view (F4,
+plans/ux/magit-parity-plan.md §4.3).
 
 ### Cross-package key registry (F1)
 

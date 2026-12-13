@@ -747,6 +747,9 @@ spans every page).  Each list's own keymap parents off this and adds
   ;; `C-c b' opens the bead id at point in its owning store, resolving
   ;; through the same prefix→store map beads eldoc uses (D3, REQ-013).
   "C-c b" #'gascity-bead-show-at-point
+  ;; `C-c s' opens a shell in the city directory, ghostel-backed on a
+  ;; remote city (the same key as in every vui view).
+  "C-c s" #'gascity-shell
   "q" #'gascity-tabulated-quit)
 
 ;; §5.4 in every list: TAB/S-TAB next/previous row, `?' dispatch, `j'

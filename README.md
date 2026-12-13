@@ -65,9 +65,10 @@ To run from a checkout without installing, put `lisp/` on `load-path` and
 
 ## Quick start
 
-With a `gc` city running, `M-x gascity` opens the dispatcher and `M-x
-gascity-dashboard` the city cockpit. Everywhere `g` refreshes, `q`
-buries, `RET` drills in, and `?` lists the verbs at point.
+With a `gc` city running, `M-x gascity` opens the city cockpit (`M-x
+gascity-dashboard` is the same entry point); `M-x gascity-dispatch` (or
+`?` in any view) lists every verb. Everywhere `g` refreshes, `q` buries,
+`RET` drills in, and `?` lists the verbs at point.
 
 ## Manual
 

@@ -12,8 +12,8 @@
 ;; redefinition cannot silently re-point a reserved key (F11).  It also
 ;; pins the F1 namespacing (the `a' agent prefix in mixed views and the
 ;; declared agent-only single-letter exception), the F4 one dispatch
-;; (`M-x gascity' is a thin front door to `gascity-dispatch'), and the
-;; F7 header hint.
+;; (`M-x gascity' opens the cockpit; `?'/`gascity-dispatch' is the one
+;; verb menu), and the F7 header hint.
 
 ;;; Code:
 
@@ -132,6 +132,17 @@ and eldoc resolve through the same prefix→store map (REQ-013)."
                      (gascity-key-registry--map view) "C-c b")
                     'gascity-bead-show-at-point))))))
 
+(ert-deftest gascity-test-key-registry-shell-at-city ()
+  "`C-c s' opens a shell in the city in every vui and tabulated view.
+The terminal attach buffers' `C-c s' (the scroll sub-mode) is a
+different, terminal-local keymap and is deliberately not covered."
+  (dolist (view gascity-key-registry--views)
+    (when (memq (nth 2 view) '(vui list))
+      (ert-info ((format "%s: C-c s" (car view)))
+        (should (eq (gascity-key-registry--lookup
+                     (gascity-key-registry--map view) "C-c s")
+                    'gascity-shell))))))
+
 (ert-deftest gascity-test-key-registry-bead-keys-stay-beads ()
   "F1: the beads.el-reserved keys never mean a gascity agent verb in a
 view that can also hold a bead."
@@ -152,17 +163,24 @@ view that can also hold a bead."
             (should (memq (gascity-key-registry--lookup map key) allowed))))))))
 
 (ert-deftest gascity-test-key-registry-one-dispatch ()
-  "F4: `M-x gascity' is a thin front door to `gascity-dispatch'."
+  "F4: `M-x gascity' opens the cockpit and `gascity-dispatch' is the one
+verb menu (also bound to `?')."
   (should (commandp 'gascity))
   ;; There is no second, differently-keyed `gascity' transient menu.
   (should-not (get 'gascity 'transient--layout))
   (should (get 'gascity-dispatch 'transient--layout))
-  ;; It opens the one dispatch.
+  ;; The front door opens the cockpit, not the menu.
   (let (called)
-    (cl-letf (((symbol-function 'gascity-dispatch)
+    (cl-letf (((symbol-function 'gascity-dashboard)
                (lambda () (interactive) (setq called t))))
       (gascity)
-      (should called))))
+      (should called)))
+  ;; The one dispatch still sets up its transient menu.
+  (let (setup)
+    (cl-letf (((symbol-function 'transient-setup)
+               (lambda (name &rest _) (setq setup name))))
+      (call-interactively #'gascity-dispatch))
+    (should (eq setup 'gascity-dispatch))))
 
 (ert-deftest gascity-test-key-registry-header-hint ()
   "F7: the list header hint points at `?' and `j'."

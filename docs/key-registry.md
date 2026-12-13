@@ -54,6 +54,17 @@ everywhere:
 verbs** in any view that can also show a bead. gascity never rebinds one
 of them to a non-bead verb there.
 
+## The city shell
+
+`C-c s` (`gascity-shell`) is the one city-scoped shell: bound in every
+vui and tabulated view (next to `C-c b`), it opens a ghostel terminal at
+the city root.  On a remote city it is the remote user's login shell
+over TRAMP, so the host's profile is sourced.  vterm also supports
+TRAMP and gets the same login-shell fallback, but its remote PTY path
+can hang; ghostel remains the recommended remote terminal.  The
+terminal attach buffers' `C-c s` is the scroll
+sub-mode in the terminal-local map and is a different binding.
+
 ## The run detail's bead rows
 
 The run detail (`gascity-run-mode-map`, `*gascity-run: ID*`) can hold bead
@@ -140,7 +151,9 @@ views and asserts both the single letters and the `a` prefix there.
 
 ## One dispatch (F4)
 
-`M-x gascity` and `?` open the same hand-written verb menu,
-`gascity-dispatch`; its Jump group reaches every porcelain view and its
-Agent/Work/City groups route the mutating actions. There is no second,
-differently-keyed `gascity` transient.
+`M-x gascity` opens the city cockpit (`gascity-dashboard`), the package
+front door. The one hand-written verb menu is `gascity-dispatch`, raised
+by `M-x gascity-dispatch` and by `?` in every view; its Jump group
+reaches every porcelain view and its Agent/Work/City groups route the
+mutating actions. There is no second, differently-keyed `gascity`
+transient.
