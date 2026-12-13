@@ -297,6 +297,14 @@ All bead verbs carry `:directory` (`-C`) from `gascity-beads--bead-path`
 
 | Action | gc command | Class | Mech | Confirm |
 |---|---|---|---|---|
+| New session | `gc session new <template> --no-attach` | `gascity-command-session-new` | json (action lane; echoes the id) | — |
+| Attach / resume | `gc session attach <t>` | `gascity-command-session-attach` | terminal (the documented exception) | — |
+| Logs (snapshot) | `gc session logs <t> --tail N` | `gascity-command-session-logs` | store read | — |
+| Logs (follow) | `gc session logs <t> -f` | `gascity-command-session-logs` (`follow`) | stream | — |
+| Submit | `gc session submit <t> <message> --intent …` | `gascity-command-session-submit` | act / compose | — |
+| Config-suspend | `gc agent suspend <name>` | `gascity-command-agent-suspend` | act | y/n |
+| Config-resume | `gc agent resume <name>` | `gascity-command-agent-resume` | act | — |
+| Scaffold agent | `gc agent add --name … [--prompt-template …] [--suspended]` | `gascity-command-agent-add` | act | — |
 | Reset (fresh restart) | `gc session reset <t>` | `gascity-command-session-reset` | act | y/n |
 | Undrain | `gc runtime undrain <t>` | `gascity-command-runtime-undrain` | act | — |
 | Rename *(ph3)* | `gc session rename <t> <name>` | `gascity-command-session-rename` | act | — |
@@ -305,6 +313,47 @@ All bead verbs carry `:directory` (`-C`) from `gascity-beads--bead-path`
 
 Targets resolve via the existing `gascity-action--session-at-point` /
 `--read-session` (`gascity-action.el:139`).
+
+**Config vs runtime vocabulary.** The two `gc agent` mutations write the
+durable `suspended` flag in the agent's configuration; the two `gc session`
+mutations control a running session's runtime. A config-suspended agent is
+skipped by the reconciler, so it is not started or restarted, but a session
+that is already running keeps running; a runtime-suspended session stops now
+and a runtime wake resumes it. Every user-facing string in the porcelain
+keeps the distinction: `Config-suspended NAME` / `Config-resumed NAME` for
+`agent suspend`/`agent resume`, `Suspended` / `Woke` for `session
+suspend`/`session wake`. Because configured names are not observed session
+names, the at-point config verbs normalize a pool instance to its template
+(`gascity.el/gc.design-author-1` → `gascity.el/gc.design-author`, `bd.dog-1`
+→ `dog`) and fail with `No configured agent NAME in this city` rather than
+guess.
+
+**Submit intent (OQ-3).** `session submit` always asks for the semantic
+intent — `default`, `follow_up` or `interrupt_now` — but `default` is the
+completion default and `RET` accepts it, so ordinary delivery is one
+keystroke away; `interrupt_now` must be typed deliberately. The class keeps
+`--json` off and infers success from gc's exit status, and the echo names
+the target the operator entered rather than an unverified payload shape.
+
+**Attach is the action-lane exception.** `gc session attach` is interactive
+and long-lived: an active live tmux session is reattached, and a suspended
+session, or one whose tmux session died, is resumed by the provider or
+restarted. The porcelain runs it inside the terminal backend, never as a
+store action, so it is deliberately absent from the D9 non-blocking guard
+and never appears in `gascity-store-pending-targets`; the command returns
+after spawning the terminal client. The existing `t`/`RET`/`a t` keys stay
+the fast live-tmux attach (active sessions only); the new `a A` is the
+prompted, resume-aware attach. An ssh-family remote city runs the host's
+`gc` through a local `ssh -t`; other TRAMP methods fail with a clear
+`user-error` because they have no terminal transport.
+
+**Session logs.** The standalone log view is the existing
+`*gascity-log: TARGET*` buffer with two modes. A snapshot reads
+`gc session logs TARGET --tail N` through the store and renders the entries
+like the detail transcript; the follow path keeps the raw `-f` stream. In
+that view `g` stops any follower and re-reads the bounded snapshot — a
+deliberate change from the old restart-the-follower meaning — while `f`
+toggles follow and `q` tears the process down before burying the buffer.
 
 ### 7.3 City / rig
 
@@ -424,6 +473,8 @@ don’t collide with view keys):
 | session list | `R` reset · `U` undrain |
 | runs | `F` follow → `gascity-run-show` on the run at point (the launch offer's persistent twin; ga-40tbg.4) |
 | run detail | `I` inspect (toggle the step inspector / the member drawer) · `w` copy id (step, iteration or member root) · `!` diagnose the failed step (run-view-v2 §3) · `o` open artifact · `B` browse the web dashboard · `Y` copy the run URL · `T` the `needs` tree (run-view-v3 §B/§C/§E3) |
+| agent sessions (status, rig, agent detail, Agents, Sessions) | `a N` new session · `a A` attach / resume · `a l` logs · `a !` submit with intent · `a S` config-suspend agent · `a R` config-resume agent · `a +` add agent. All additive; the existing bare aliases in the agent-only views are unchanged, and `a R` (config resume) is deliberately distinct from `a r` (session reset). |
+| session logs (`gascity-log-mode`) | `g` stop any follow and re-read the bounded snapshot (deliberate change from the old follower restart) · `f` toggle follow · `q` stop the process and bury |
 | mail inbox | `r` read · `R` reply · `a` archive · `u` mark-unread · `c`→ `gascity-mail-dispatch` (adds send) |
 | every vui + tabulated view | `C-c b` → `gascity-bead-show-at-point` (opens the bead id at point in its owning store; the same prefix→store map as beads eldoc, so the command agrees with eldoc. `C-c` is otherwise unused in these maps; D3) · `C-c s` → `gascity-shell` (a ghostel shell in the city directory — the remote login shell over TRAMP on a remote city. The terminal attach buffers' `C-c s` is the scroll sub-mode in a different keymap, unaffected; ga-9m5t8) |
 | (bead refs everywhere) | `S` sling/route shortcut (→ `gascity-sling-dispatch`) |
