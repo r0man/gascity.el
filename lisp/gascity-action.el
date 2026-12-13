@@ -60,6 +60,7 @@
 (declare-function gascity-dashboard--rig-of "gascity-dashboard" (qname))
 (declare-function gascity-rig-dashboard-refresh "gascity-rig")
 (declare-function gascity-polecat-detail-refresh "gascity-session")
+(declare-function gascity-agents-refresh "gascity-agents" (&optional cached))
 
 ;; The formula sling's machinery lives in gascity-formula, which loads
 ;; before this module; the unified sling prefix drives it from here
@@ -203,7 +204,12 @@ message in the echo area rather than a backtrace."
     ("mail mark-read" . "Marked read")
     ("mail mark-unread" . "Marked unread")
     ("order run" . "Ran order")
-    ("sling" . "Slung"))
+    ("sling" . "Slung")
+    ("session new" . "New session")
+    ("session submit" . "Submitted to")
+    ("agent add" . "Added agent")
+    ("agent suspend" . "Config-suspended")
+    ("agent resume" . "Config-resumed"))
   "Success echo verbs by gc subcommand: \"<verb> <target>\".
 Subcommands not listed echo \"GC <sub>: <summary>\" instead.")
 
@@ -475,6 +481,7 @@ back to the qualified agent name (same fallback as
    ((derived-mode-p 'gascity-convoy-list-mode) (gascity-convoy-list-refresh))
    ((derived-mode-p 'gascity-mail-inbox-mode) (gascity-mail-inbox-refresh))
    ((derived-mode-p 'gascity-rig-dashboard-mode) (gascity-rig-dashboard-refresh))
+   ((derived-mode-p 'gascity-agents-mode) (gascity-agents-refresh))
    ((derived-mode-p 'gascity-session-detail-mode) (gascity-polecat-detail-refresh))))
 
 ;;; ============================================================
@@ -552,6 +559,209 @@ defaults the name to PATH's basename and the prefix from the name."
   "Wake session TARGET (prompted) and clear holds."
   (interactive (list (gascity-action--read-session "Wake session: ")))
   (gascity-command-execute-interactive (gascity-command-session-wake :target target)))
+
+;;; ============================================================
+;;; Session creation and submission (plan §2, REQ-002/REQ-003/REQ-006)
+;;; ============================================================
+
+(defun gascity-session-new--created-id (result alias template)
+  "Return the new session id to echo from RESULT.
+RESULT is the published `gc session new --json' payload (an alist), or
+non-JSON stdout.  Prefer its `session_id', then its `alias'; fall back to
+the requested ALIAS and TEMPLATE only when the payload omits both, so a
+creation whose result is unparsed still names something the operator
+recognizes.  Pure."
+  (or (and (listp result) (alist-get 'session_id result))
+      (and (listp result) (alist-get 'alias result))
+      (and (stringp alias) (gascity-formula--nonblank alias) alias)
+      template))
+
+;;;###autoload
+(defun gascity-session-new (template &optional alias title title-hint)
+  "Create a new session from TEMPLATE (prompted, never attaches).
+TEMPLATE completes over the cached configured-agent templates (free
+entry, no default).  ALIAS and TITLE are optional; a TITLE-HINT is read
+only when TITLE is empty, and is dropped whenever a programmatic caller
+supplies both (the command rejects that pair).  The action lane starts
+`gc session new … --no-attach' and returns: this command never attaches,
+peeks or creates a work bead.  When gc answers, the created id is echoed
+with its next-step keys."
+  (interactive
+   (let* ((template (completing-read "Session template: "
+                                     (gascity-session-new--templates)))
+          (alias (read-string "Alias (empty = generated): "))
+          (title (read-string "Title (empty = generated): ")))
+     (list template alias title
+           (and (gascity-formula--blank title)
+                (read-string "Title hint (empty = none): ")))))
+  (let* ((alias (and (gascity-formula--nonblank alias) (string-trim alias)))
+         (title (and (gascity-formula--nonblank title) (string-trim title)))
+         (title-hint (and (null title)
+                          (gascity-formula--nonblank title-hint)
+                          (string-trim title-hint))))
+    (gascity-command-act-async
+     (gascity-command-session-new :template template :alias alias
+                                  :title title :title-hint title-hint)
+     :on-success
+     (lambda (result)
+       (message "New session %s (a A to attach, a l for logs)"
+                (gascity-session-new--created-id result alias template))))))
+
+(defconst gascity-action--submit-intents '("default" "follow_up" "interrupt_now")
+  "Semantic delivery intents offered by `gascity-session-submit'.
+A plain RET keeps `default', so `interrupt_now' is always deliberate.")
+
+(defun gascity-action--read-submit-intent ()
+  "Read a `session submit' intent with completion, `default' on RET."
+  (completing-read "Intent: " gascity-action--submit-intents nil t nil nil
+                   "default"))
+
+(defun gascity-session-submit--buffer-name (target)
+  "Return the compose buffer name for a message to session TARGET."
+  (format "*gc-submit %s*" target))
+
+(defun gascity-session-submit--run (target message intent)
+  "Submit MESSAGE to TARGET with INTENT on the action lane."
+  (gascity-command-execute-interactive
+   (gascity-command-session-submit
+    :target target :message message :intent intent)))
+
+(defun gascity-session-submit--compose (target intent)
+  "Open a compose buffer for a message to TARGET with INTENT.
+\<gascity-compose-mode-map>\[gascity-compose-finish] sends the body;
+\[gascity-compose-abort] discards it."
+  (let ((origin (current-buffer)))
+    (gascity-compose
+     :buffer-name (gascity-session-submit--buffer-name target)
+     :header (list (cons "Session" target) (cons "Intent" intent))
+     :origin origin
+     :finish (lambda (body)
+               (gascity-session-submit--run target body intent)))))
+
+(defun gascity-session-submit--dispatch (target message intent compose)
+  "Send MESSAGE (or COMPOSE) to TARGET with INTENT."
+  (if compose
+      (gascity-session-submit--compose target intent)
+    (gascity-session-submit--run target message intent)))
+
+;;;###autoload
+(defun gascity-session-submit (target &optional message intent compose)
+  "Submit a message to session TARGET with an explicit semantic INTENT.
+MESSAGE is read as one line; with a prefix argument it is composed in a
+`gascity-compose-mode' buffer and sent on finish instead (COMPOSE is
+non-nil).  INTENT completes over `default', `follow_up' and
+`interrupt_now' (plain RET is `default', so interrupt is deliberate).
+No confirmation: the echo is `Submitted to <target>' once gc reports
+delivery success."
+  (interactive
+   (let ((target (gascity-action--read-session "Submit to session: ")))
+     (if current-prefix-arg
+         (list target nil (gascity-action--read-submit-intent) t)
+       (list target (read-string (format "Message to %s: " target))
+             (gascity-action--read-submit-intent)))))
+  (gascity-session-submit--dispatch target message intent compose))
+
+;;; ============================================================
+;;; Agent configuration verbs (plan §2/§4, REQ-008/REQ-010/REQ-011)
+;;; ============================================================
+;;;
+;; These are config-level (`gc agent suspend/resume'), never runtime
+;; session control; the wording keeps the two apart.
+
+(defun gascity-action--read-configured-agent (prompt)
+  "Read a configured agent name with PROMPT.
+Completes over the cached `gc agent list' roster and allows free entry,
+so a cold store still permits typing the name."
+  (completing-read prompt (gascity-action--configured-agent-names)))
+
+;;;###autoload
+(defun gascity-agent-config-suspend (name)
+  "Config-suspend agent NAME: the reconciler will skip it (prompted, confirmed).
+This edits the city configuration; it is not `session suspend', which
+stops a running session's runtime."
+  (interactive
+   (list (gascity-action--read-configured-agent "Config-suspend agent: ")))
+  (when (gascity-action--confirm
+         "Suspend agent %s in the city config? The reconciler will skip it." name)
+    (gascity-command-execute-interactive (gascity-command-agent-suspend :name name))))
+
+;;;###autoload
+(defun gascity-agent-config-resume (name)
+  "Config-resume agent NAME: the reconciler may start it again (prompted).
+A quick mutation (no confirmation); it is not `session wake', which
+resumes a runtime session."
+  (interactive
+   (list (gascity-action--read-configured-agent "Config-resume agent: ")))
+  (gascity-command-execute-interactive (gascity-command-agent-resume :name name)))
+
+(defconst gascity-action--agent-name-regexp "\\`[[:alnum:]][[:alnum:]_.-]*\\'"
+  "A path-free agent name: no separators, no leading dot, no spaces.")
+
+(defun gascity-action--read-agent-name ()
+  "Read a new agent name, rejecting anything but a path-free word."
+  (let ((name (read-string "New agent name: ")))
+    (unless (and (stringp name)
+                 (string-match-p gascity-action--agent-name-regexp name))
+      (user-error "Agent name must be a path-free word"))
+    name))
+
+(defun gascity-action--city-root-or-error ()
+  "Return the city root governing `default-directory', or signal a `user-error'."
+  (or (gascity-context-city-root-cached)
+      (gascity-context-city-root)
+      (user-error "No city root found for %s" default-directory)))
+
+(defun gascity-action--agent-template-path (root)
+  "Read and validate a prompt-template file under city ROOT.
+Return the city-relative, host-local path, or nil for the generated
+template (empty input).  The file is read with `read-file-name' from
+ROOT, must be a regular file, and must stay inside ROOT; a TRAMP
+prefixed answer is reduced with `file-local-name' because gc runs
+host-side and cannot consume `/ssh:HOST:…' (WI-11 finding F3)."
+  (let* ((default-directory root)
+         (insert-default-directory nil)
+         (path (read-file-name "Prompt template (empty = generated): "
+                               root nil nil)))
+    (if (gascity-formula--blank path)
+        nil
+      (let* ((local (expand-file-name (file-local-name path)))
+             (local-root (file-name-as-directory
+                          (expand-file-name (file-local-name root)))))
+        (unless (file-regular-p path)
+          (user-error "Prompt template %s is not a regular file" path))
+        (unless (string-prefix-p local-root local)
+          (user-error "Prompt template %s is outside the city" path))
+        (file-relative-name local local-root)))))
+
+(defun gascity-action--agent-add (name prompt-template suspended)
+  "Build and start `gc agent add' for NAME, PROMPT-TEMPLATE and SUSPENDED.
+PROMPT-TEMPLATE is a city-relative path or nil; the legacy `--dir' flag
+is never constructed.  The Agents view refreshes on success."
+  (gascity-command-act-async
+   (gascity-command-agent-add :name name :prompt-template prompt-template
+                              :suspended suspended)
+   :on-success
+   (lambda (_result)
+     (message "Added agent %s%s" name (if suspended ", suspended" "")))))
+
+;;;###autoload
+(defun gascity-agent-add (name prompt-template suspended)
+  "Scaffold a new city agent (all inputs prompted).
+NAME must be a path-free word.  PROMPT-TEMPLATE is an optional regular
+file inside the city root, converted to a city-relative path before gc
+sees it; empty input keeps the generated template.  A prefix argument
+sets SUSPENDED without asking; otherwise `y-or-n-p' decides (default
+no).  No confirmation; the echo is `Added agent <name>' (plus
+`, suspended')."
+  (interactive
+   (let* ((name (gascity-action--read-agent-name))
+          (root (gascity-action--city-root-or-error))
+          (prompt-template (gascity-action--agent-template-path root)))
+     (list name prompt-template
+           (if current-prefix-arg
+               t
+             (y-or-n-p (format "Add agent %s suspended? " name))))))
+  (gascity-action--agent-add name prompt-template suspended))
 
 ;;;###autoload
 (defun gascity-session-drain (target)
@@ -676,6 +886,42 @@ is never run by mistake (DESIGN-write-actions.md §11 #9)."
   (interactive)
   (gascity-command-execute-interactive
    (gascity-command-session-wake :target (gascity-action--session-at-point))))
+
+;;;###autoload
+(defun gascity-session-submit-at-point (&optional target message intent compose)
+  "Submit a prompted message to the session/agent at point.
+TARGET is the live session id at point when present (falling back to the
+qualified agent name).  MESSAGE, INTENT and the prefix-argument COMPOSE
+path are the same as `gascity-session-submit'."
+  (interactive
+   (let ((target (gascity-action--session-at-point)))
+     (if current-prefix-arg
+         (list target nil (gascity-action--read-submit-intent) t)
+       (list target (read-string (format "Message to %s: " target))
+             (gascity-action--read-submit-intent)))))
+  (gascity-session-submit--dispatch target message intent compose))
+
+;;;###autoload
+(defun gascity-agent-config-suspend-at-point ()
+  "Config-suspend the agent at point (confirmed).
+The name is normalized to its configured name first: a pool instance
+such as `gascity.el/gc.design-author-1' or `bd.dog-1' resolves to its
+configured template before gc sees it."
+  (interactive)
+  (let ((name (gascity-agent-config-name (gascity-agent-at-point))))
+    (when (gascity-action--confirm
+           "Suspend agent %s in the city config? The reconciler will skip it." name)
+      (gascity-command-execute-interactive
+       (gascity-command-agent-suspend :name name)))))
+
+;;;###autoload
+(defun gascity-agent-config-resume-at-point ()
+  "Config-resume the agent at point (quick mutation).
+The name is normalized to its configured name first."
+  (interactive)
+  (gascity-command-execute-interactive
+   (gascity-command-agent-resume
+    :name (gascity-agent-config-name (gascity-agent-at-point)))))
 
 ;;;###autoload
 (defun gascity-session-drain-at-point ()

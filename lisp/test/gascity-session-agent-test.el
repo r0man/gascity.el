@@ -284,6 +284,358 @@
                               (error-message-string err))))
     (should-error (gascity-agent-config-name nil) :type 'user-error)))
 
+;;; Interactive verbs (plan §2, REQ-002/REQ-003/REQ-006/REQ-008/REQ-010/REQ-011)
+
+(defun gascity-session-agent-test--actions (thunk)
+  "Run THUNK recording `gascity-command-act-async' calls, oldest first.
+Return a list of (COMMAND . KEYS), one per call.  Nothing is started."
+  (let (calls)
+    (cl-letf (((symbol-function 'gascity-command-act-async)
+               (lambda (command &rest keys)
+                 (push (cons command keys) calls)
+                 nil)))
+      (funcall thunk))
+    (nreverse calls)))
+
+(defun gascity-session-agent-test--echo (keys &rest on-success-args)
+  "Call KEYS' `:on-success' with ON-SUCCESS-ARGS; return the echoed texts."
+  (let (messages)
+    (cl-letf (((symbol-function 'message)
+               (lambda (format-string &rest args)
+                 (push (apply #'format format-string args) messages))))
+      (apply (plist-get keys :on-success) on-success-args))
+    (nreverse messages)))
+
+(ert-deftest gascity-test-session-new-verb-builds-command ()
+  "`session new' prompts from the cached store and starts one action lane.
+It emits --no-attach, never attaches/peeks, and never creates a bead."
+  (let (calls completions forbidden)
+    (cl-letf (((symbol-function 'gascity-store-peek)
+               (gascity-session-agent-test--store
+                gascity-session-agent-test--agents
+                gascity-session-agent-test--sessions))
+              ((symbol-function 'completing-read)
+               (lambda (_prompt collection &rest _)
+                 (setq completions collection)
+                 "gascity.el/gc.design-author"))
+              ((symbol-function 'read-string)
+               (lambda (prompt &rest _)
+                 (cond ((string-prefix-p "Alias" prompt) "sky")
+                       ((string-prefix-p "Title (empty" prompt) "Debug auth")
+                       (t (error "unexpected prompt %s" prompt)))))
+              ((symbol-function 'gascity-command-session-attach)
+               (lambda (&rest _) (push :attach forbidden)))
+              ((symbol-function 'gascity-command-session-peek)
+               (lambda (&rest _) (push :peek forbidden)))
+              ((symbol-function 'gascity-command-bd-create)
+               (lambda (&rest _) (push :bead forbidden))))
+      (setq calls (gascity-session-agent-test--actions
+                   (lambda () (call-interactively #'gascity-session-new)))))
+    (should (equal completions '("dog" "gascity.el/gc.design-author")))
+    (should (= 1 (length calls)))
+    (should-not forbidden)
+    (let* ((command (caar calls))
+           (keys (cdar calls)))
+      (should (eq (eieio-object-class command) 'gascity-command-session-new))
+      (should (equal (gascity-session-agent-test--argv command)
+                     '("session" "new" "gascity.el/gc.design-author" "--json"
+                       "--alias" "sky" "--title" "Debug auth" "--no-attach")))
+      (should (functionp (plist-get keys :on-success)))
+      (should (equal (gascity-session-agent-test--echo
+                      keys '((session_id . "ec-1") (alias . "sky")))
+                     '("New session ec-1 (a A to attach, a l for logs)")))
+      (should (equal (gascity-session-agent-test--echo keys nil)
+                     '("New session sky (a A to attach, a l for logs)"))))))
+
+(ert-deftest gascity-test-session-new-verb-title-hint ()  "`session new' reads a title hint only when the title is empty."
+  (let (calls)
+    (cl-letf (((symbol-function 'gascity-store-peek)
+               (gascity-session-agent-test--store nil nil))
+              ((symbol-function 'completing-read) (lambda (&rest _) "helper"))
+              ((symbol-function 'read-string)
+               (lambda (prompt &rest _)
+                 (cond ((string-prefix-p "Alias" prompt) "")
+                       ((string-prefix-p "Title (empty" prompt) "")
+                       ((string-prefix-p "Title hint" prompt) "fix the login loop")
+                       (t (error "unexpected prompt %s" prompt))))))
+      (setq calls (gascity-session-agent-test--actions
+                   (lambda () (call-interactively #'gascity-session-new)))))
+    (should (equal (gascity-session-agent-test--argv (caar calls))
+                   '("session" "new" "helper" "--json"
+                     "--title-hint" "fix the login loop" "--no-attach")))))
+
+(ert-deftest gascity-test-session-new-verb-drops-conflicting-hint ()
+  "A programmatic caller cannot pass both title and title-hint."
+  (let ((calls (gascity-session-agent-test--actions
+                (lambda () (gascity-session-new "helper" "sky" "T" "hint")))))
+    (let ((argv (gascity-session-agent-test--argv (caar calls))))
+      (should (member "--title" argv))
+      (should-not (member "--title-hint" argv)))))
+
+(ert-deftest gascity-test-session-submit-verb-builds-command ()
+  "`session submit' sends one line with the chosen intent, no confirmation."
+  (let (calls confirmations)
+    (cl-letf (((symbol-function 'gascity-action--read-session)
+               (lambda (&rest _) "mayor"))
+              ((symbol-function 'gascity-action--read-submit-intent)
+               (lambda () "follow_up"))
+              ((symbol-function 'read-string) (lambda (&rest _) "status update"))
+              ((symbol-function 'yes-or-no-p)
+               (lambda (&rest _) (push :confirmed confirmations) t))
+              ((symbol-function 'y-or-n-p)
+               (lambda (&rest _) (push :confirmed confirmations) t)))
+      (setq calls (gascity-session-agent-test--actions
+                   (lambda () (call-interactively #'gascity-session-submit)))))
+    (should (= 1 (length calls)))
+    (should-not confirmations)
+    (should (equal (gascity-session-agent-test--argv (caar calls))
+                   '("session" "submit" "mayor" "status update"
+                     "--intent" "follow_up")))
+    (should (equal (gascity-action--success-text (caar calls) "mayor" nil)
+                   "Submitted to mayor"))))
+
+(ert-deftest gascity-test-session-submit-verb-all-intents ()
+  "Every intent reaches the command line, and RET keeps `default'."
+  (dolist (intent '("default" "follow_up" "interrupt_now"))
+    (let ((calls (gascity-session-agent-test--actions
+                  (lambda () (gascity-session-submit "mayor" "hi" intent)))))
+      (should (equal (gascity-session-agent-test--argv (caar calls))
+                     (list "session" "submit" "mayor" "hi"
+                           "--intent" intent)))))
+  (let ((read-default nil))
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt collection _predicate _require _initial _hist
+                        default &rest _)
+                 (setq read-default (list collection default))
+                 default)))
+      (should (equal (gascity-action--read-submit-intent) "default")))
+    (should (equal (car read-default)
+                   '("default" "follow_up" "interrupt_now")))
+    (should (equal (cadr read-default) "default"))))
+
+(ert-deftest gascity-test-session-submit-compose-path ()  "A prefix argument composes, and only finishing sends the action."
+  (let ((current-prefix-arg '(4))
+        compose-finish calls)
+    (cl-letf (((symbol-function 'gascity-action--read-session)
+               (lambda (&rest _) "mayor"))
+              ((symbol-function 'gascity-action--read-submit-intent)
+               (lambda () "interrupt_now"))
+              ((symbol-function 'read-string)
+               (lambda (&rest _) (error "read-string in compose path")))
+              ((symbol-function 'gascity-compose)
+               (lambda (&rest args)
+                 (setq compose-finish (plist-get args :finish))
+                 nil)))
+      (setq calls (gascity-session-agent-test--actions
+                   (lambda () (call-interactively #'gascity-session-submit))))
+      (should-not calls)
+      (should (functionp compose-finish))
+      (setq calls (gascity-session-agent-test--actions
+                   (lambda () (funcall compose-finish "multi\nline")))))
+    (should (= 1 (length calls)))
+    (should (equal (gascity-session-agent-test--argv (caar calls))
+                   '("session" "submit" "mayor" "multi\nline"
+                     "--intent" "interrupt_now")))))
+
+(ert-deftest gascity-test-session-submit-at-point-uses-live-target ()
+  "The at-point form submits to the live session id from `--session-at-point'."
+  (let (calls)
+    (cl-letf (((symbol-function 'gascity-action--session-at-point)
+               (lambda () "ec-1"))
+              ((symbol-function 'gascity-action--read-submit-intent)
+               (lambda () "default"))
+              ((symbol-function 'read-string) (lambda (&rest _) "hi")))
+      (setq calls (gascity-session-agent-test--actions
+                   (lambda () (call-interactively
+                               #'gascity-session-submit-at-point)))))
+    (should (equal (gascity-session-agent-test--argv (caar calls))
+                   '("session" "submit" "ec-1" "hi" "--intent" "default")))))
+
+(ert-deftest gascity-test-agent-config-suspend-verb-confirms ()  "Config suspend confirms with the reconciler wording, then runs."
+  (let (calls confirm-text)
+    (cl-letf (((symbol-function 'gascity-action--configured-agent-names)
+               (lambda () '("dog")))
+              ((symbol-function 'completing-read) (lambda (&rest _) "dog"))
+              ((symbol-function 'gascity-action--confirm)
+               (lambda (format-string &rest args)
+                 (setq confirm-text (apply #'format format-string args))
+                 t)))
+      (setq calls (gascity-session-agent-test--actions
+                   (lambda () (call-interactively #'gascity-agent-config-suspend)))))
+    (should (equal confirm-text
+                   "Suspend agent dog in the city config? The reconciler will skip it."))
+    (should (= 1 (length calls)))
+    (should (equal (gascity-session-agent-test--argv (caar calls))
+                   '("agent" "suspend" "dog")))
+    (should (equal (gascity-action--success-text (caar calls) "dog" nil)
+                   "Config-suspended dog"))))
+
+(ert-deftest gascity-test-agent-config-suspend-abort ()  "Declining the config-suspend confirmation starts nothing."
+  (let ((calls (gascity-session-agent-test--actions
+                (lambda ()
+                  (cl-letf (((symbol-function 'gascity-action--configured-agent-names)
+                             (lambda () '("dog")))
+                            ((symbol-function 'completing-read)
+                             (lambda (&rest _) "dog"))
+                            ((symbol-function 'gascity-action--confirm)
+                             (lambda (&rest _) nil)))
+                    (call-interactively #'gascity-agent-config-suspend))))))
+    (should-not calls)))
+
+(ert-deftest gascity-test-agent-config-resume-verb-no-confirm ()  "Config resume is a quick mutation: no confirmation, config wording."
+  (let (calls confirmations)
+    (cl-letf (((symbol-function 'gascity-action--configured-agent-names)
+               (lambda () '("dog")))
+              ((symbol-function 'completing-read) (lambda (&rest _) "dog"))
+              ((symbol-function 'gascity-action--confirm)
+               (lambda (&rest _) (push :confirmed confirmations) t)))
+      (setq calls (gascity-session-agent-test--actions
+                   (lambda () (call-interactively #'gascity-agent-config-resume)))))
+    (should-not confirmations)
+    (should (equal (gascity-session-agent-test--argv (caar calls))
+                   '("agent" "resume" "dog")))
+    (should (equal (gascity-action--success-text (caar calls) "dog" nil)
+                   "Config-resumed dog"))))
+
+(ert-deftest gascity-test-agent-config-at-point-verbs ()
+  "At-point config suspend/resume normalize pool instances to config names."
+  (let ((agent (gascity-agent :name "gascity.el/gc.design-author-1"))
+        suspend-calls resume-calls)
+    (cl-letf (((symbol-function 'gascity-store-peek)
+               (gascity-session-agent-test--store
+                gascity-session-agent-test--agents nil))
+              ((symbol-function 'gascity-agent-at-point) (lambda () agent))
+              ((symbol-function 'gascity-action--confirm)
+               (lambda (&rest _) t)))
+      (setq suspend-calls (gascity-session-agent-test--actions
+                           (lambda ()
+                             (call-interactively
+                              #'gascity-agent-config-suspend-at-point))))
+      (setq resume-calls (gascity-session-agent-test--actions
+                          (lambda ()
+                            (call-interactively
+                             #'gascity-agent-config-resume-at-point)))))
+    (should (equal (gascity-session-agent-test--argv (caar suspend-calls))
+                   '("agent" "suspend" "gascity.el/gc.design-author")))
+    (should (equal (gascity-session-agent-test--argv (caar resume-calls))
+                   '("agent" "resume" "gascity.el/gc.design-author")))))
+
+(ert-deftest gascity-test-agent-add-verb-builds-command ()
+  "`agent add' starts one scaffold action and echoes the name and suspension."
+  (let ((calls (gascity-session-agent-test--actions
+                (lambda () (gascity-agent-add "helper" "agents/helper.md" t)))))
+    (should (= 1 (length calls)))
+    (let ((argv (gascity-session-agent-test--argv (caar calls))))
+      (should (equal argv '("agent" "add" "--name" "helper"
+                            "--prompt-template" "agents/helper.md" "--suspended")))
+      (should-not (member "--dir" argv)))
+    (should (equal (gascity-session-agent-test--echo (cdar calls) '((id . "x")))
+                   '("Added agent helper, suspended")))
+    (should (equal (gascity-action--success-text (caar calls) "helper" nil)
+                   "Added agent helper"))))
+
+(ert-deftest gascity-test-agent-add-verb-interactive-path ()  "The interactive form validates the name, converts the template path,
+and asks about suspension only without a prefix argument."
+  (let ((root "/city/")
+        (asked nil)
+        calls)
+    (cl-letf (((symbol-function 'gascity-context-city-root-cached)
+               (lambda (&optional _) root))
+              ((symbol-function 'gascity-context-city-root)
+               (lambda (&optional _) root))
+              ((symbol-function 'read-string) (lambda (&rest _) "helper"))
+              ((symbol-function 'read-file-name)
+               (lambda (_prompt dir &rest _)
+                 (should (equal dir root))
+                 "/city/agents/helper.md"))
+              ((symbol-function 'file-regular-p) (lambda (&rest _) t))
+              ((symbol-function 'y-or-n-p)
+               (lambda (&rest _) (push :asked asked) nil)))
+      (setq calls (gascity-session-agent-test--actions
+                   (lambda () (call-interactively #'gascity-agent-add)))))
+    (should (equal asked '(:asked)))
+    (should (equal (gascity-session-agent-test--argv (caar calls))
+                   '("agent" "add" "--name" "helper"
+                     "--prompt-template" "agents/helper.md")))
+    ;; A prefix argument suspends without asking.
+    (setq asked nil)
+    (let ((current-prefix-arg '(4)))
+      (cl-letf (((symbol-function 'gascity-context-city-root-cached)
+                 (lambda (&optional _) root))
+                ((symbol-function 'read-string) (lambda (&rest _) "helper"))
+                ((symbol-function 'read-file-name) (lambda (&rest _) ""))
+                ((symbol-function 'y-or-n-p)
+                 (lambda (&rest _) (push :asked asked) t)))
+        (setq calls (gascity-session-agent-test--actions
+                     (lambda () (call-interactively #'gascity-agent-add))))))
+    (should-not asked)
+    (should (member "--suspended"
+                    (gascity-session-agent-test--argv (caar calls))))))
+
+(ert-deftest gascity-test-agent-add-verb-validates-locally ()  "The name is a path-free word and the template stays inside the city."
+  (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "bad/name")))
+    (should-error (gascity-action--read-agent-name) :type 'user-error))
+  (dolist (name '("helper" "my.helper_1-x" "Mayor2"))
+    (cl-letf (((symbol-function 'read-string) (lambda (&rest _) name)))
+      (should (equal (gascity-action--read-agent-name) name))))
+  (let ((root "/city/"))
+    (cl-letf (((symbol-function 'read-file-name) (lambda (&rest _) "")))
+      (should-not (gascity-action--agent-template-path root)))
+    (cl-letf (((symbol-function 'read-file-name)
+               (lambda (&rest _) "/city/agents/helper.md"))
+              ((symbol-function 'file-regular-p) (lambda (&rest _) t)))
+      (should (equal (gascity-action--agent-template-path root)
+                     "agents/helper.md")))
+    (cl-letf (((symbol-function 'read-file-name)
+               (lambda (&rest _) "/elsewhere/helper.md"))
+              ((symbol-function 'file-regular-p) (lambda (&rest _) t)))
+      (should-error (gascity-action--agent-template-path root)
+                    :type 'user-error))
+    (cl-letf (((symbol-function 'read-file-name)
+               (lambda (&rest _) "/city/agents"))
+              ((symbol-function 'file-regular-p) (lambda (&rest _) nil)))
+      (should-error (gascity-action--agent-template-path root)
+                    :type 'user-error))))
+
+(ert-deftest gascity-test-agent-add-verb-host-local-template ()  "A TRAMP-prefixed template answer becomes a city-relative host path."
+  (let ((root "/ssh:localhost:/city/"))
+    (cl-letf (((symbol-function 'read-file-name)
+               (lambda (&rest _) "/ssh:localhost:/city/agents/helper.md"))
+              ((symbol-function 'file-regular-p) (lambda (&rest _) t)))
+      (should (equal (gascity-action--agent-template-path root)
+                     "agents/helper.md")))))
+
+(ert-deftest gascity-test-agent-add-refreshes-agents-view ()
+  "The shared post-mutation refresh also repaints the Agents view."
+  (let (refreshed)
+    (cl-letf (((symbol-function 'gascity-agents-refresh)
+               (lambda (&optional _) (push :refresh refreshed))))
+      (with-temp-buffer
+        (setq major-mode 'gascity-agents-mode)
+        (gascity--refresh-current-view)))
+    (should (equal refreshed '(:refresh)))))
+
+(ert-deftest gascity-test-verbs-cold-roster-free-entry ()  "A cold roster still accepts typed templates and agent names."
+  (let (calls)
+    (cl-letf (((symbol-function 'gascity-store-peek) (lambda (&rest _) nil))
+              ((symbol-function 'completing-read)
+               (lambda (prompt &rest _)
+                 (if (string-prefix-p "Session template" prompt)
+                     "brand-new-template" "brand-new")))
+              ((symbol-function 'read-string) (lambda (&rest _) "")))
+      (setq calls (gascity-session-agent-test--actions
+                   (lambda () (call-interactively #'gascity-session-new))))
+      (should (equal (gascity-session-agent-test--argv (caar calls))
+                     '("session" "new" "brand-new-template" "--json"
+                       "--no-attach")))
+      (setq calls (gascity-session-agent-test--actions
+                   (lambda ()
+                     (cl-letf (((symbol-function 'gascity-action--confirm)
+                                (lambda (&rest _) t)))
+                       (call-interactively #'gascity-agent-config-suspend)))))
+      (should (equal (gascity-session-agent-test--argv (caar calls))
+                     '("agent" "suspend" "brand-new"))))))
+
 ;;; No render-time gc (REQ-011)
 
 (ert-deftest gascity-test-session-agent-no-synchronous-gc ()
