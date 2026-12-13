@@ -5055,6 +5055,13 @@ Clear a session's drain flag (@command{gc runtime undrain}), the inverse
 of @code{runtime drain}.
 @end deffn
 
+@deffn {Command} gascity-command-session-attach
+@fnindex gascity-command-session-attach
+Attach to a session, resuming a dormant one, through the terminal backend
+(@command{gc session attach}).  Interactive and long-lived: it is not an
+action-lane mutation.
+@end deffn
+
 @deffn {Command} gascity-command-session-close
 @fnindex gascity-command-session-close
 Close a session permanently, stopping its runtime and closing its bead

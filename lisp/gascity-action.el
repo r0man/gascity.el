@@ -52,6 +52,7 @@
 (require 'gascity-formula)   ; the sling transient's var infix classes
 (require 'gascity-section)   ; gascity-agent-at-point
 (require 'gascity-tabulated) ; list refresh commands + command runners
+(require 'gascity-terminal)  ; resume-aware `gc session attach' terminal
 
 ;; Detail-view refresh commands live in gascity-rig / gascity-session,
 ;; which require this module; `gascity--refresh-current-view' calls them
@@ -85,6 +86,11 @@
 (declare-function gascity-agents-roster-candidates "gascity-agents")
 (declare-function gascity-agents--roster "gascity-agents")
 (declare-function gascity-formula-invalidate "gascity-formula")
+(declare-function gascity-terminal-run-session-command "gascity-terminal"
+                  (argv target dir))
+(declare-function tramp-dissect-file-name "tramp" (name &optional nodefault))
+(declare-function tramp-file-name-hop "tramp" (vec))
+(declare-function tramp-file-name-method "tramp" (vec))
 (declare-function gascity-formula-refresh-async "gascity-formula")
 (declare-function gascity-mail-inbox-refresh "gascity-mail")
 ;; The live footer (REQ-007/REQ-010, WI-6) also
@@ -1117,6 +1123,79 @@ With a prefix argument, capture that many trailing LINES instead of the
   (interactive)
   (gascity-session-peek--show (gascity-action--session-at-point)
                               gascity-session-peek-lines))
+
+;;; ============================================================
+;;; Resume-aware attach (plan §3)
+;;;
+;;; `gc session attach' is the one attach command that resumes a dormant
+;;; session (an active live tmux session is reattached; a suspended or
+;;; dead one is resumed by the provider).  It is an interactive,
+;;; long-lived terminal command, NOT an action-lane mutation: no
+;;; confirmation, no store action, no non-blocking-guard entry (D9/plan
+;;; §3).  The existing `t'/`RET'/`a t' keys keep their live-tmux meaning.
+
+(defun gascity-action--ssh-remote-p (dir)
+  "Return non-nil when DIR is a single-hop ssh-family TRAMP name.
+`gascity-remote-ssh-argv' can build a local `ssh -t' command only for
+those names; other TRAMP methods have no terminal transport.  Pure:
+name dissection only."
+  (and (stringp dir)
+       (file-remote-p dir)
+       (when-let* ((vec (ignore-errors (tramp-dissect-file-name dir))))
+         (and (member (tramp-file-name-method vec) beads-remote-ssh-methods)
+              (not (tramp-file-name-hop vec))))))
+
+(defun gascity-action--session-attach-argv (target &optional dir)
+  "Return the local terminal argv for `gc session attach TARGET' from DIR.
+DIR defaults to `default-directory'.  A local city runs
+`gascity-executable' directly; an ssh-family remote city runs
+gc on the host through a local `ssh -t' (`gascity-remote-find-executable'
+plus `gascity-remote-ssh-argv').  Both carry the city-targeting tokens
+from `gascity-reader--city-args' before the subcommand, like the log
+follower (`gascity-session--log-argv').  A non-ssh remote method is a
+clear `user-error': attach needs an ssh-based remote city (a
+transport limitation, not a gc gap).  Signals `user-error' for a blank
+TARGET too."
+  (let* ((dir (or dir default-directory))
+         (default-directory dir)
+         (command (gascity-command-session-attach :target (or target "")))
+         (sub (list "session" "attach")))
+    (when-let* ((msg (gascity-command-validate command)))
+      (user-error "%s" msg))
+    (let ((city-args (gascity-reader--city-args sub))
+          (args (gascity-command-arguments command)))
+      (if (file-remote-p dir)
+          (progn
+            (unless (gascity-action--ssh-remote-p dir)
+              (user-error
+               "Attach needs an ssh-based remote city (TRAMP method %s has no terminal transport)"
+               (file-remote-p dir 'method)))
+            (gascity-remote-ssh-argv
+             dir
+             (cons (gascity-remote-find-executable gascity-executable dir)
+                   (append city-args args))))
+        (cons (with-connection-local-variables gascity-executable)
+              (append city-args args))))))
+
+;;;###autoload
+(defun gascity-session-attach (target)
+  "Attach to session TARGET, resuming it when dormant (prompted).
+Builds `gc session attach' and runs it in a terminal buffer; no
+confirmation and no action-lane call.  Returns immediately after the
+terminal client is spawned."
+  (interactive (list (gascity-action--read-session "Attach session: ")))
+  (let* ((dir (or (gascity-context-city-root)
+                  (file-name-as-directory default-directory)))
+         (argv (gascity-action--session-attach-argv target dir)))
+    (gascity-terminal-run-session-command argv target dir)))
+
+;;;###autoload
+(defun gascity-session-attach-at-point ()
+  "Attach to the session/agent at point, resuming it when dormant.
+The target is the live session id when the agent has one, else its
+qualified name (`gascity-action--session-at-point')."
+  (interactive)
+  (gascity-session-attach (gascity-action--session-at-point)))
 
 ;;; ============================================================
 ;;; Sling — the one unified transient-backed command

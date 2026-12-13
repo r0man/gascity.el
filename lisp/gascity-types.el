@@ -140,6 +140,19 @@ which the detail view renders verbatim in a read-only buffer."))
 Read-only.  The polecat/session detail view's `peek' action runs this
 and shows the captured text in a view buffer.")
 
+(gascity-defcommand gascity-command-session-attach (gascity-command-global-options)
+  ((target
+    :initarg :target :type string :initform "" :positional 1
+    :documentation "Session id or alias to attach to (active or dormant).")
+   (json
+    :initarg :json :type boolean :initform nil
+    :long-option "json" :option-type :boolean
+    :documentation "Off: `gc session attach' owns the terminal; it has no
+JSON result."))
+  :documentation "Attach to a session, resuming it when dormant.
+Interactive: the argv builder for `gascity-session-attach', which runs
+gc's own resume-aware attach inside the terminal backend (plan §3).")
+
 ;;; ============================================================
 ;;; Mutating commands (P1 — command dispatch)
 ;;; ============================================================
@@ -591,6 +604,10 @@ buffer (`gascity-compose').")
   (and (gascity-command--blank-p command 'name) "a formula name is required"))
 
 (cl-defmethod gascity-command-validate ((command gascity-command-session-peek))
+  "Validate COMMAND: require a session target."
+  (and (gascity-command--blank-p command 'target) "a session target is required"))
+
+(cl-defmethod gascity-command-validate ((command gascity-command-session-attach))
   "Validate COMMAND: require a session target."
   (and (gascity-command--blank-p command 'target) "a session target is required"))
 

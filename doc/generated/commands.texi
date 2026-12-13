@@ -79,6 +79,8 @@ changed docstring is drift.
 @tab @code{gc runtime drain} --- Signal a session to drain — wind down its work gracefully.
 @item @code{gascity-command-runtime-undrain}
 @tab @code{gc runtime undrain} --- Clear a session's drain flag — the inverse of `runtime drain'.
+@item @code{gascity-command-session-attach}
+@tab @code{gc session attach} --- Attach to a session, resuming it when dormant.
 @item @code{gascity-command-session-close}
 @tab @code{gc session close} --- Close a session permanently (`gc session close <target>') —
 @item @code{gascity-command-session-kill}
