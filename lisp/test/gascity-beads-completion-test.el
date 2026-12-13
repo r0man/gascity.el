@@ -365,6 +365,41 @@ Nothing may answer from a map the clear dropped (REQ-007)."
   (should (= 0 (hash-table-count gascity-beads-completion--entries)))
   (should (= 0 (hash-table-count gascity-beads-completion--origins))))
 
+(ert-deftest gascity-test-beads-completion-eldoc-clear-resets-buffer-map ()
+  "An explicit clear makes completion adopt the fresh map (plan §7, REQ-007).
+The install-time snapshot captured the dropped map, so without a cold reset
+the removed rig's `aa' prefix would keep triggering and the new rig's `bb'
+prefix would never trigger once the fresh fill lands."
+  (gascity-beads-completion-test--with-wiring
+    (let* ((city (gascity-beads-completion-test--make-city))
+           (scope (gascity-context-city-root city))
+           (old (gascity-beads-eldoc--map-create
+                 :scope scope :city city :fetched-at (float-time)
+                 :prefixes '("aa") :stores '(("aa" . "/store/old-rig/"))))
+           (new (gascity-beads-eldoc--map-create
+                 :scope scope :city city :fetched-at (float-time)
+                 :prefixes '("bb") :stores '(("bb" . "/store/new-rig/")))))
+      (unwind-protect
+          (cl-letf (((symbol-function 'gascity-store-fetch)
+                     (lambda (&rest _) nil)))
+            (puthash scope old gascity-beads-eldoc--maps)
+            (with-temp-buffer
+              (setq default-directory city)
+              (gascity-beads-eldoc-install (current-buffer))
+              (gascity-beads-completion-install (current-buffer))
+              (should (eq (gascity-beads-completion--buffer-map) old))
+              (gascity-beads-eldoc-clear-cache)
+              ;; The fresh `gc rig list' fill landing:
+              (puthash scope new gascity-beads-eldoc--maps)
+              (gascity-beads-eldoc--reapply-buffers scope)
+              (should (eq (gascity-beads-completion--buffer-map) new))
+              (should-not (gascity-beads-completion--allowed-string-p
+                           (gascity-beads-completion--buffer-map) "aa-1"))
+              (should (gascity-beads-completion--allowed-string-p
+                       (gascity-beads-completion--buffer-map) "bb-1"))))
+        (remhash scope gascity-beads-eldoc--maps)
+        (delete-directory city t)))))
+
 (ert-deftest gascity-test-beads-completion-remote-isolation ()
   "A local and a remote scope never share entries or origins (REQ-007).
 The same directory under two remote cities on one host is separate too,
