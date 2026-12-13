@@ -1096,12 +1096,17 @@ the stream (`gascity-store-append-events').")
 
 (defconst gascity-store-action-routes
   '((session "session.") (runtime "session.") (rig "session." "bead.")
+    (agent "agent.")
     (mail "mail.") (sling "bead." "session." "convoy.")
     (order "order." "bead.") (reload "session.") (bd "bead.")
     (convoy "convoy."))
   "Event prefixes a completed action of each argv kind stands for.
 Mapped through `gascity-store-event-routes' when no live stream does
-the invalidation (§8.5 \"Refresh\").")
+the invalidation (§8.5 \"Refresh\").  `agent' carries `agent.' because
+the config-level agent verbs (`gc agent suspend'/`resume'/`add') emit
+no `session.' event of their own but do move what the Agents table, the
+cockpit, the rig dashboards and the session list render (plan §8,
+REQ-010).")
 
 (cl-defun gascity-store-invalidate (&key dir kind prefix (refetch t))
   "Mark matching store entries stale; refetch those somebody watches.
