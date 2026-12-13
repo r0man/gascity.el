@@ -4866,6 +4866,62 @@ Open the polecat detail view.
 Show recent terminal output read-only.
 @end deffn
 
+@c Session/agent porcelain (WI-5, plan §7; REQ-009, REQ-012).
+
+@deffn {Command} gascity-session-new
+@fnindex gascity-session-new
+@kindex a N
+Start a new session from a configured template (prompted).  It never
+attaches, peeks or creates a bead; @code{gascity-session-attach} and
+@code{gascity-session-logs} are the next steps.
+@end deffn
+
+@deffn {Command} gascity-session-attach
+@fnindex gascity-session-attach
+@kindex a A
+Attach to a session, or resume a dormant one, through the terminal
+backend.  It replaces nothing: @kbd{a t}/@kbd{t}/@kbd{RET} stay the fast
+live-tmux attach of an active session.
+@end deffn
+
+@deffn {Command} gascity-session-logs
+@fnindex gascity-session-logs
+@kindex a l
+Open the standalone log buffer for a session.  In that buffer @kbd{g}
+stops any follower and re-reads a bounded snapshot, @kbd{f} toggles the
+raw follower and @kbd{q} stops it and kills the buffer.
+@end deffn
+
+@deffn {Command} gascity-session-submit-at-point
+@fnindex gascity-session-submit-at-point
+@kindex a !
+Submit a message to the session at point with an explicit intent
+(@code{default}, @code{follow_up} or @code{interrupt_now}); the prompted
+form is @code{gascity-session-submit}.
+@end deffn
+
+@deffn {Command} gascity-agent-config-suspend-at-point
+@fnindex gascity-agent-config-suspend-at-point
+@kindex a S
+Config-suspend the configured agent at point, so the reconciler skips it.
+Distinct from the session-level @kbd{a s}: this changes the city config,
+not the running session.
+@end deffn
+
+@deffn {Command} gascity-agent-config-resume-at-point
+@fnindex gascity-agent-config-resume-at-point
+@kindex a R
+Config-resume the configured agent at point.  Distinct from the
+session-level @kbd{a r} reset: this clears the durable suspension.
+@end deffn
+
+@deffn {Command} gascity-agent-add
+@fnindex gascity-agent-add
+@kindex a +
+Scaffold a new city agent from a name, an optional prompt template inside
+the city root and an optional suspended state.
+@end deffn
+
 @node Command Reference
 @section Commands
 @cindex command reference

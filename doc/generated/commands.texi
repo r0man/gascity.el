@@ -227,6 +227,34 @@ have in the views, so the menu teaches the view keys.
 @tab @kbd{t}
 @tab @code{gascity-tmux-at-point}
 @tab attach
+@item Agent & session
+@tab @kbd{a N}
+@tab @code{gascity-session-new}
+@tab new session…
+@item Agent & session
+@tab @kbd{a A}
+@tab @code{gascity-session-attach}
+@tab attach / resume…
+@item Agent & session
+@tab @kbd{a l}
+@tab @code{gascity-session-logs}
+@tab logs…
+@item Agent & session
+@tab @kbd{a !}
+@tab @code{gascity-session-submit}
+@tab submit message…
+@item Agent & session
+@tab @kbd{a S}
+@tab @code{gascity-agent-config-suspend}
+@tab config-suspend agent…
+@item Agent & session
+@tab @kbd{a R}
+@tab @code{gascity-agent-config-resume}
+@tab config-resume agent…
+@item Agent & session
+@tab @kbd{a +}
+@tab @code{gascity-agent-add}
+@tab add agent…
 @item Work
 @tab @kbd{S}
 @tab @code{gascity-sling-dispatch}

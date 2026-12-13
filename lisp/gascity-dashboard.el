@@ -2971,6 +2971,17 @@ teaches the view keys."
     ("R" "reset" gascity-dashboard-reset)
     ("U" "undrain" gascity-session-undrain-at-point)
     ("t" "attach" gascity-tmux-at-point)]
+   ;; The session/agent porcelain group (plan §7): the keys match the `a'
+   ;; prefix in the views, so the menu teaches the view keys.  The
+   ;; prompted forms are deliberate here — the menu has no row at point.
+   ["Agent & session"
+    ("a N" "new session…" gascity-session-new)
+    ("a A" "attach / resume…" gascity-session-attach)
+    ("a l" "logs…" gascity-session-logs)
+    ("a !" "submit message…" gascity-session-submit)
+    ("a S" "config-suspend agent…" gascity-agent-config-suspend)
+    ("a R" "config-resume agent…" gascity-agent-config-resume)
+    ("a +" "add agent…" gascity-agent-add)]
    ["Work"
     ("S" "sling…" gascity-sling-dispatch)
     ("c" "bead actions…" gascity-bead-dispatch)

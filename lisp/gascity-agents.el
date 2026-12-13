@@ -550,6 +550,12 @@ With CACHED (opening the view), fresh store entries answer at once."
   :parent gascity-tabulated-base-map
   "g"   #'gascity-agents-refresh
   "/"   #'gascity-agents-filter
+  ;; The `a' agent/rig verb prefix of the vui views, also bound in this
+  ;; agent-only flat list (plan §7) so the session/agent porcelain keys
+  ;; (`a N', `a A', `a l', `a !', `a S', `a R', `a +') are one keystroke
+  ;; pattern wherever an agent row exists.  The single-letter aliases
+  ;; below keep their old meanings (the sanctioned agent-only exception).
+  "a"   'gascity-agent-prefix
   "RET" #'gascity-tmux-at-point
   "t"   #'gascity-tmux-at-point
   "i"   #'gascity-polecat-detail-at-point

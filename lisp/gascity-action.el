@@ -3360,7 +3360,12 @@ catalog/recipe read and dispatch on the entered-from city
    ("c" "Close…" gascity-session-close)
    ("p" "Pin awake…" gascity-session-pin)
    ("P" "Unpin…" gascity-session-unpin)
-   ("x" "Prune dormant…" gascity-session-prune)])
+   ("x" "Prune dormant…" gascity-session-prune)]
+  ["New & delivery"
+   ("N" "New session…" gascity-session-new)
+   ("A" "Attach / resume…" gascity-session-attach)
+   ("L" "Logs…" gascity-session-logs)
+   ("!" "Submit message…" gascity-session-submit)])
 
 (beads-define-prefix gascity-lifecycle-dispatch ()
   "Dispatch city-lifecycle actions (a hand-built command backend)."
