@@ -443,6 +443,20 @@ rigs, so `j b' offers and then cannot resolve the typed rig (ga-n81xm)."
         (gascity-rig-names-for-prompt)))
     (should (equal fetched-dir "/city/"))))
 
+(ert-deftest gascity-test-jump-beads-run-rig-default ()
+  "The run detail's rig is the `j b' target without prompting."
+  (let (rig-arg prompted)
+    (cl-letf (((symbol-function 'gascity-rig-at-point) (lambda () nil))
+              ((symbol-function 'completing-read)
+               (lambda (&rest _) (setq prompted t) "wrong"))
+              ((symbol-function 'gascity-rig-beads)
+               (lambda (rig) (setq rig-arg rig))))
+      (with-temp-buffer
+        (setq-local gascity-run--current-rig "runner")
+        (call-interactively #'gascity-jump-beads)))
+    (should (equal rig-arg "runner"))
+    (should-not prompted)))
+
 (ert-deftest gascity-test-jump-beads-choice-routes-to-rig ()
   "A real `j b' choice still opens that rig's board, not the city (ga-40tbg.2)."
   (let (rig-arg city-called)

@@ -112,9 +112,12 @@
   (member (gascity-run--meta bead 'gc.kind) gascity-dashboard--control-kinds))
 
 (defun gascity-run--iteration-p (bead)
-  "Return non-nil when BEAD is a loop iteration (`….iteration.N')."
+  "Return non-nil when BEAD is a loop iteration or a graph.v2 attempt.
+Both `….iteration.N' and `….attempt.N' are the worker bead of a
+step; mol-scoped-work uses the latter for its implement step."
   (let ((ref (gascity-run--meta bead 'gc.step_ref)))
-    (and (stringp ref) (string-match-p "\\.iteration\\.[0-9]+\\'" ref))))
+    (and (stringp ref)
+         (string-match-p "\\.\\(?:iteration\\|attempt\\)\\.[0-9]+\\'" ref))))
 
 (defun gascity-run--attempt (bead)
   "Return BEAD's `gc.attempt' as a number (0 when absent)."
@@ -320,8 +323,11 @@ are in formula order (blocks-dependency depth, then attempt, then id)."
         (sorted top)))))
 
 (defun gascity-run--latest-iteration (node)
-  "Return the latest iteration child of NODE when it is only iterations.
-NODE's children must all be leaf iterations; otherwise nil."
+  "Return the latest leaf iteration/attempt child of NODE, or nil.
+NODE must have only leaf iterations/attempts; otherwise this is not a
+worker row.  A loop whose iteration has nested steps is a fold, not a
+worker bead; mol-scoped-work's implement step has only its attempt
+child, which now counts."
   (let ((kids (plist-get node :children)))
     (and kids
          (seq-every-p (lambda (k) (and (gascity-run--iteration-p (plist-get k :bead))

@@ -3632,6 +3632,37 @@ never attempts of the loop above them."
                              (gascity-run--attempt-beads loop loop-ctx))
                      '("be-5v6"))))))
 
+(ert-deftest gascity-test-run-latest-attempt-child ()
+  "An `.attempt.N' worker bead is the latest iteration of its step.
+mol-scoped-work's implement step carries an attempt bead instead of a
+loop iteration; timing and the session join must use it (guix-city
+dogfood, ga-69xc3)."
+  (let* ((step '((id . "rn-vct") (status . "open")))
+         (attempt '((id . "rn-5fd") (status . "in_progress")
+                    (metadata . ((gc.attempt . "1")
+                                 (gc.step_ref .
+                                  "mol-scoped-work.implement.attempt.1")))))
+         (node (list :bead step :path "implement"
+                     :children
+                     (list (list :bead attempt :path "implement.attempt.1"
+                                 :children nil)))))
+    (let ((latest (gascity-run--latest-iteration node)))
+      (should latest)
+      (should (equal (alist-get 'id (plist-get latest :bead)) "rn-5fd")))))
+
+(ert-deftest gascity-test-runs-run-on-line-skips-leading-padding ()
+  "RET resolves a run card from point at the line start after `n'/`p'."
+  (with-temp-buffer
+    (insert "  ")
+    (let ((beg (point)))
+      (insert "run-card")
+      (put-text-property beg (point) 'gascity-run-rig "beads.el")
+      (put-text-property beg (point) 'gascity-bead "be-52m5"))
+    (goto-char (point-min))
+    (should (equal (gascity-runs--run-on-line) '("be-52m5" . "beads.el")))
+    (goto-char (point-max))
+    (should (equal (gascity-runs--run-on-line) '("be-52m5" . "beads.el")))))
+
 (ert-deftest gascity-test-run-attempt-history-empty ()
   "A step with no iteration beads renders no attempt rows and no
 `attempts' heading; the rest of the drawer is unchanged."
