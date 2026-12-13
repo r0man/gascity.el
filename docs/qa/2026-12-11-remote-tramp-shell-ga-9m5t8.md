@@ -94,6 +94,17 @@
    still hung on the real `shaper:2203` host during this pass, so
    ghostel remains the recommended remote terminal.
 
+   Why it still hangs there: this vterm build hard-codes
+   `/gnu/store/d9qjs8inps31x3av1jnij3n17m6c95vz-bash-minimal-5.2.37/bin/sh`
+   as the PTY preamble program (`vterm--internal`'s `make-process`
+   `:command`).  With `:file-handler t` TRAMP runs that program on the
+   remote host; `shaper` has a different store closure and no such
+   path (`ls` returns ENOENT), so the remote shell never starts.
+   Localhost works because it shares the store.  This is a
+   vterm/Guix packaging limitation, not a gascity one: the fix is to
+   use a remote-available `sh` (e.g. `/bin/sh` or the connection-local
+   shell) in vterm's preamble.  Ghostel does not have this problem.
+
 5. **Explicit customizations are left alone.** ERT pins the decision:
    an explicit shell (`("ssh" "/bin/sh")`), explicit fallback
    (`("ssh" login-shell "/bin/zsh")`), explicit arguments
