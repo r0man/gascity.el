@@ -705,6 +705,64 @@ the last returns; another target runs concurrently."
         (funcall (nth 1 (car actions)) (list :exit-code 0 :stdout "" :stderr ""))
         (should (member '("session" "list") (mapcar #'car reads)))))))
 
+(ert-deftest gascity-test-store-agent-action-invalidates-four-kinds ()
+  "A completed `agent …' action re-reads session, status, agent and rig.
+The config-level agent verbs emit no `session.' event of their own, so
+the action route is what refreshes the Agents table, the cockpit, the
+rig dashboards and the session list after `gc agent suspend' / `resume'
+/ `add' (plan §8; REQ-010).  Unrelated kinds keep their payload."
+  (gascity-test-with-store-stubs reads actions
+    (let ((default-directory "/tmp/city/")
+          (gascity-store-refetch-hidden t)
+          (watched '(("status") ("agent" "list") ("session" "list")
+                     ("rig" "list") ("mail" "inbox"))))
+      (with-temp-buffer
+        (dolist (args watched)
+          (gascity-store-subscribe args #'ignore)
+          (gascity-store-fetch args #'ignore))
+        (dolist (r reads) (funcall (nth 1 r) 'payload))
+        (setq reads nil)
+        (gascity-store-action '("agent" "suspend" "r/a") :target "r/a"
+                              :echo nil)
+        (funcall (nth 1 (car actions)) (list :exit-code 0 :stdout "" :stderr ""))
+        (should (equal (sort (mapcar #'car reads)
+                             (lambda (a b)
+                               (string< (format "%s" a) (format "%s" b))))
+                       '(("agent" "list") ("rig" "list")
+                         ("session" "list") ("status"))))
+        (should-not (member '("mail" "inbox") (mapcar #'car reads)))))))
+
+(ert-deftest gascity-test-store-agent-action-lane-contract ()
+  "A new `agent …' class runs on the action lane and reports like the rest.
+`gascity-command-act-async' parks the gc call (no synchronous spawn),
+marks the target pending, echoes success and echoes/logs the first
+stderr line on failure (REQ-010).  The classes arrive with the command
+layer; a tree without them has nothing to pin here."
+  (skip-unless (fboundp 'gascity-command-agent-suspend))
+  (gascity-test-with-store-stubs _reads actions
+    (let ((default-directory "/tmp/city/") msgs)
+      (cl-letf (((symbol-function 'message)
+                 (lambda (fmt &rest args) (push (apply #'format fmt args) msgs))))
+        (gascity-command-act-async
+         (gascity-command-agent-suspend :name "r/a"))
+        (should (equal (mapcar #'car actions) '(("agent" "suspend" "r/a"))))
+        (should (gascity-store-action-pending-p "r/a"))
+        (funcall (nth 1 (car actions))
+                 (list :exit-code 0 :stdout "" :stderr ""))
+        (should-not (gascity-store-action-pending-p "r/a"))
+        (should (string-match-p "r/a" (car msgs)))
+        (setq msgs nil)
+        (gascity-command-act-async
+         (gascity-command-agent-resume :name "r/a"))
+        (funcall (nth 1 (car actions))
+                 (list :exit-code 1 :stdout ""
+                       :stderr "agent r/a is not suspended\nhint: gc agent list\n"))
+        (should (equal (car msgs)
+                       "gc agent resume r/a failed: agent r/a is not suspended"))
+        (with-current-buffer "*gascity-log: city*"
+          (should (string-search "hint: gc agent list" (buffer-string)))
+          (kill-buffer))))))
+
 (ert-deftest gascity-test-store-action-invalidates-with-live-stream ()
   "With a live stream up, a completed action still re-reads the kinds it
 touched: `gc session nudge' emits no event, and the Agents row stayed
@@ -1225,6 +1283,46 @@ and the cockpit start no repeating timer, and killing them leaves none
   "Input-free verbs exempt from the non-blocking guard (§8.5 exceptions).
 City start/stop keep their streaming `async-shell-command' buffer.")
 
+(defconst gascity-test-store--warm-up-reads
+  '(("rig" "list") ("agent" "list") ("session" "list"))
+  "Async reads a verb's cached-completion peek may schedule (§8.5).
+`gascity-store-peek' never blocks: on a cold entry it starts the read
+on the read lane and answers nil.  The session/agent verbs' target and
+template prompts peek the cached roster and session list (REQ-011), and
+the bead-id map fills `gc rig list' the same way (REQ-006).  Those warm
+reads are not the verb's own gc call; the synchronous gc boundary is
+what the guard pins.")
+
+(defconst gascity-test-store--agent-list
+  '((agents . [((name . "a") (qualified_name . "r/a") (scope . "rig"))
+               ((name . "dog") (qualified_name . "bd.dog") (scope . "city"))]))
+  "A `gc agent list' payload for the prompts that complete over the roster.
+`r/a' is rig-scoped (its `qualified_name' carries the slash), `dog' is
+city-scoped (`qualified_name' is bead-prefixed) — the two normalization
+shapes `gascity-action--configured-agent-names' has to answer.  The
+at-point agent (`r/a') and the answered prompt (the first candidate)
+both resolve to a configured name here.")
+
+(defun gascity-test-store--answer-prompt (_prompt collection &optional
+                                                  _predicate _require-match
+                                                  _initial _hist default &rest _)
+  "Answer a prompt the way a user accepting the offered choice would.
+DEFAULT wins, else the first candidate of a list COLLECTION, else
+\"answer\" (free entry).  A require-match prompt over a fixed choice —
+`session submit's intent, the agent rosters — is therefore answered
+with a value the command accepts, so the verb reaches the action lane
+instead of refusing its own input."
+  (or default
+      (and (listp collection) (car collection))
+      "answer"))
+
+(defun gascity-test-store--call-verb (command)
+  "Return a thunk running COMMAND as the user would: through its prompts.
+The new session/agent verbs take their arguments from interactive input,
+so the guard must invoke them through `call-interactively' rather than
+as zero-argument functions."
+  (lambda () (call-interactively command)))
+
 (defun gascity-test-store--verbs ()
   "Return (NAME . THUNK) for every input-free action verb, prompts answered."
   (let ((mail (gascity-domain-decode 'gascity-mail-message
@@ -1313,6 +1411,25 @@ City start/stop keep their streaming `async-shell-command' buffer.")
                 (goto-char (point-max))
                 (insert "body")
                 (gascity-compose-finish)))))
+      ;; Session/agent porcelain (plan §8; REQ-010, REQ-011).  Each verb
+      ;; joins the guard as soon as its command layer is loaded; a guard
+      ;; entry for a not-yet-defined verb would fail on `void-function'
+      ;; instead of on a blocking call, so the list is spliced
+      ;; conditionally while the layer lands separately.
+      ;; `gascity-session-attach' is deliberately absent: it drives the
+      ;; terminal backend (an interactive, long-lived session, plan §3),
+      ;; so it neither starts a gc action nor marks a target pending.
+      ;; `gascity-session-logs' is a store READ, not an action verb.
+      ,@(cl-loop for verb in '(gascity-session-new
+                               gascity-session-submit
+                               gascity-session-submit-at-point
+                               gascity-agent-config-suspend
+                               gascity-agent-config-resume
+                               gascity-agent-config-suspend-at-point
+                               gascity-agent-config-resume-at-point
+                               gascity-agent-add)
+                 when (fboundp verb)
+                 collect (cons verb (gascity-test-store--call-verb verb)))
       ;; The redesign's `P' full preview (WI-7): an
       ;; input-free suffix that paints its buffer client-side and starts
       ;; the dry-run on the action lane.  It joins the guard when the
@@ -1358,10 +1475,24 @@ exceptions (city start/stop) are exempt by name."
               ((symbol-function 'yes-or-no-p) (lambda (&rest _) t))
               ((symbol-function 'y-or-n-p) (lambda (&rest _) t))
               ((symbol-function 'read-string) (lambda (&rest _) "answer"))
-              ((symbol-function 'completing-read) (lambda (&rest _) "answer"))
+              ((symbol-function 'read-file-name) (lambda (&rest _) ""))
+              ((symbol-function 'completing-read)
+               #'gascity-test-store--answer-prompt)
+              ;; Cached completion reads the store's last payload through
+              ;; `gascity-store-peek'; answer the roster from a fixture so
+              ;; the agent-config verbs resolve an at-point and a prompted
+              ;; target, and let every other peek stay cold (nil, free
+              ;; entry) exactly as it was before.
+              ((symbol-function 'gascity-store-peek)
+               (lambda (args &optional _dir)
+                 (pcase args
+                   (`("agent" "list") gascity-test-store--agent-list)
+                   (_ nil))))
               ((symbol-function 'pop-to-buffer) (lambda (b &rest _) b))
               ((symbol-function 'gascity-action--session-at-point)
                (lambda () "r/a"))
+              ((symbol-function 'gascity-agent-at-point)
+               (lambda () (make-instance 'gascity-agent :name "r/a")))
               ((symbol-function 'gascity-action--rig-at-point) (lambda () "rig1"))
               ((symbol-function 'gascity-action--order-at-point) (lambda () "digest"))
               ((symbol-function 'gascity-mail--id-at-point) (lambda () "m-1"))
@@ -1381,10 +1512,12 @@ exceptions (city start/stop) are exempt by name."
                 (should (null sync-calls))
                 ;; A verb that opens a view also starts the bead-id map's
                 ;; asynchronous `gc rig list' fill (REQ-006) — on the read
-                ;; lane, never synchronously — so count only the verb's
-                ;; own reads.
+                ;; lane, never synchronously — and a cold-store completion
+                ;; peek starts the roster/session reads it offers to
+                ;; prompt over (REQ-011).  Count only the verb's own reads.
                 (let ((reads (seq-remove
-                              (lambda (read) (equal (car read) '("rig" "list")))
+                              (lambda (read)
+                                (member (car read) gascity-test-store--warm-up-reads))
                               reads)))
                   ;; `r' also opens the thread: one read beside the
                   ;; mark-read (§7.9).
