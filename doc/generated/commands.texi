@@ -19,6 +19,12 @@ changed docstring is drift.
 
 @multitable @columnfractions .36 .64
 @headitem Command class @tab @command{gc} subcommand and summary
+@item @code{gascity-command-agent-add}
+@tab @code{gc agent add} --- Scaffold a new city agent from Emacs (`gc agent add').
+@item @code{gascity-command-agent-resume}
+@tab @code{gc agent resume} --- Config-resume an agent (`gc agent resume <name>').
+@item @code{gascity-command-agent-suspend}
+@tab @code{gc agent suspend} --- Config-suspend an agent (`gc agent suspend <name>').
 @item @code{gascity-command-bd-assign}
 @tab @code{gc bd assign} --- Assign a bead to an agent or human (`gc bd assign <id> <name>').
 @item @code{gascity-command-bd-close}
@@ -79,12 +85,18 @@ changed docstring is drift.
 @tab @code{gc runtime drain} --- Signal a session to drain — wind down its work gracefully.
 @item @code{gascity-command-runtime-undrain}
 @tab @code{gc runtime undrain} --- Clear a session's drain flag — the inverse of `runtime drain'.
+@item @code{gascity-command-session-attach}
+@tab @code{gc session attach} --- Attach to a session, resuming a suspended or dead one.
 @item @code{gascity-command-session-close}
 @tab @code{gc session close} --- Close a session permanently (`gc session close <target>') —
 @item @code{gascity-command-session-kill}
 @tab @code{gc session kill} --- Force-kill a session's runtime (the reconciler restarts it).
 @item @code{gascity-command-session-list}
 @tab @code{gc session list} --- List the city's agent sessions.
+@item @code{gascity-command-session-logs}
+@tab @code{gc session logs} --- Read a session's structured transcript.
+@item @code{gascity-command-session-new}
+@tab @code{gc session new} --- Create a new conversation from an agent template.
 @item @code{gascity-command-session-nudge}
 @tab @code{gc session nudge} --- Send a text message to a running session.
 @item @code{gascity-command-session-peek}
@@ -97,6 +109,8 @@ changed docstring is drift.
 @tab @code{gc session rename} --- Rename a session (`gc session rename <target> <title>').
 @item @code{gascity-command-session-reset}
 @tab @code{gc session reset} --- Restart a session fresh while preserving its bead.
+@item @code{gascity-command-session-submit}
+@tab @code{gc session submit} --- Deliver a message with an explicit semantic intent
 @item @code{gascity-command-session-suspend}
 @tab @code{gc session suspend} --- Suspend a session (stop its runtime; the bead persists).
 @item @code{gascity-command-session-unpin}

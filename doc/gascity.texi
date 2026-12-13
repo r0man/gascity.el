@@ -4882,6 +4882,25 @@ introduce the porcelain views and keys that drive these classes;
 @ref{Generated Command Reference} carries each derived @command{gc}
 subcommand and the first line of the class docstring.
 
+@deffn {Command} gascity-command-agent-add
+@fnindex gascity-command-agent-add
+Scaffold a new city agent with an optional prompt template and suspended
+state (@command{gc agent add}).  Deliberately exposes no legacy
+@option{--dir} flag.
+@end deffn
+
+@deffn {Command} gascity-command-agent-resume
+@fnindex gascity-command-agent-resume
+Config-resume an agent by clearing its durable suspension (@command{gc
+agent resume}); distinct from @code{session wake}.
+@end deffn
+
+@deffn {Command} gascity-command-agent-suspend
+@fnindex gascity-command-agent-suspend
+Config-suspend an agent, so the reconciler skips it (@command{gc agent
+suspend}); distinct from @code{session suspend}.
+@end deffn
+
 @deffn {Command} gascity-command-bd-assign
 @fnindex gascity-command-bd-assign
 Assign a bead to an agent or human (@command{gc bd assign}).  Store-routed
@@ -5055,6 +5074,13 @@ Clear a session's drain flag (@command{gc runtime undrain}), the inverse
 of @code{runtime drain}.
 @end deffn
 
+@deffn {Command} gascity-command-session-attach
+@fnindex gascity-command-session-attach
+Attach to a session, reattaching a live tmux session and resuming a
+suspended or dead one (@command{gc session attach}); the porcelain runs it
+inside the terminal backend.
+@end deffn
+
 @deffn {Command} gascity-command-session-close
 @fnindex gascity-command-session-close
 Close a session permanently, stopping its runtime and closing its bead
@@ -5071,6 +5097,19 @@ restarts it.
 @fnindex gascity-command-session-list
 List the city's agent sessions (@command{gc session list}); @option{--state}
 is the one server-side list filter.
+@end deffn
+
+@deffn {Command} gascity-command-session-logs
+@fnindex gascity-command-session-logs
+Read a session's structured transcript, bounded by @option{--tail} and
+optionally following with @option{--follow} (@command{gc session logs}).
+@end deffn
+
+@deffn {Command} gascity-command-session-new
+@fnindex gascity-command-session-new
+Create a new conversation from an agent template (@command{gc session
+new}), with optional alias and a mutually exclusive title or title hint.
+Always passes @option{--no-attach}; it creates no work bead.
 @end deffn
 
 @deffn {Command} gascity-command-session-nudge
@@ -5105,6 +5144,12 @@ Rename a session (@command{gc session rename}).
 @fnindex gascity-command-session-reset
 Restart a session fresh while preserving its bead (@command{gc session
 reset}).
+@end deffn
+
+@deffn {Command} gascity-command-session-submit
+@fnindex gascity-command-session-submit
+Deliver a message with an explicit semantic intent --- @code{default},
+@code{follow_up} or @code{interrupt_now} (@command{gc session submit}).
 @end deffn
 
 @deffn {Command} gascity-command-session-suspend

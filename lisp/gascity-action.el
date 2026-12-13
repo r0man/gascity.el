@@ -310,6 +310,87 @@ background (`gascity-store-peek'); nil when cold — free entry works."
                                        (gascity-store-peek '("session" "list")))
                             nil))))
 
+(defun gascity-action--agent-list-rows ()
+  "Return the cached `gc agent list' entries, or nil when the store is cold.
+Cached data only (`gascity-store-peek'): never a synchronous gc call, so
+the input-gathering paths cannot block the command loop."
+  (append (alist-get 'agents (gascity-store-peek '("agent" "list"))) nil))
+
+(defun gascity-action--agent-list-names (entries)
+  "Return configured agent names from agent-list ENTRIES.
+An entry's `qualified_name' names it when it contains `/'; otherwise the
+city-scoped `name' does.  The order is the payload's and duplicates are
+removed."
+  (delete-dups
+   (delq nil
+         (mapcar (lambda (entry)
+                   (let ((qualified (alist-get 'qualified_name entry))
+                         (name (alist-get 'name entry)))
+                     (if (and (stringp qualified) (string-search "/" qualified))
+                         qualified
+                       name)))
+                 entries))))
+
+(defun gascity-session-new--templates ()
+  "Return `session new' template candidates from the cached store.
+The union of the configured `gc agent list' names (city-scoped entries
+by `name', rig-scoped ones by `qualified_name') and the `template' field
+of the cached `gc session list' rows, deduplicated.  A cold store yields
+nil — free entry, not an error — and nothing here calls gc."
+  (delete-dups
+   (append
+    (gascity-action--agent-list-names (gascity-action--agent-list-rows))
+    (delq nil
+          (mapcar (lambda (session) (alist-get 'template session))
+                  (append (alist-get 'sessions
+                                     (gascity-store-peek '("session" "list")))
+                          nil))))))
+
+(defun gascity-action--configured-agent-names ()
+  "Return configured agent names for completion, from cached `agent list'.
+Only durable configuration is offered — observed session templates are
+not config — with the same city/rig normalization as
+`gascity-session-new--templates'.  Never calls gc."
+  (gascity-action--agent-list-names (gascity-action--agent-list-rows)))
+
+(defun gascity-action--agent-list-entry (name entries)
+  "Return the agent-list entry of ENTRIES naming NAME, or nil.
+NAME matches an entry's `name' or its `qualified_name'."
+  (cl-find-if (lambda (entry)
+                (or (equal name (alist-get 'name entry))
+                    (equal name (alist-get 'qualified_name entry))))
+              entries))
+
+(defun gascity-action--configured-agent-name (entry)
+  "Return ENTRY's configured name.
+`qualified_name' when it is rig-scoped (it contains `/'), else `name'."
+  (let ((qualified (alist-get 'qualified_name entry))
+        (name (alist-get 'name entry)))
+    (if (and (stringp qualified) (string-search "/" qualified))
+        qualified
+      (or name qualified))))
+
+(defun gascity-agent-config-name (agent)
+  "Return AGENT's configured agent name from the cached agent roster.
+AGENT is a `gascity-agent' or an agent-name string.  Try the full name,
+then the name with a trailing `-N' pool-instance suffix stripped, against
+every cached `gc agent list' entry's `name' and `qualified_name'.  Return
+`qualified_name' for a rig-scoped entry and `name' otherwise; signal
+`user-error' when no configured entry matches.  Reads cached data only
+and never calls gc, so it is safe on redisplay and at point."
+  (let* ((entries (gascity-action--agent-list-rows))
+         (full (and agent
+                    (if (stringp agent) agent (gascity-agent-name agent))))
+         (stripped (and (stringp full)
+                        (string-match "\\`\\(.+\\)-[0-9]+\\'" full)
+                        (match-string 1 full)))
+         (entry (or (and full (gascity-action--agent-list-entry full entries))
+                    (and stripped
+                         (gascity-action--agent-list-entry stripped entries)))))
+    (if entry
+        (gascity-action--configured-agent-name entry)
+      (user-error "No configured agent %s in this city" (or full "at point")))))
+
 (defun gascity-action--order-names ()
   "Return the city's order names for completion, from the store (§8.5)."
   (delq nil (mapcar (lambda (o) (or (alist-get 'name o)
