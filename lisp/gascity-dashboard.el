@@ -85,6 +85,8 @@
 (declare-function gascity-polecat-detail "gascity-session")
 (declare-function gascity-rig-dashboard "gascity-rig")
 (declare-function gascity-run-show "gascity-run")
+;; The run detail records its rig for `j b' and other city jumps.
+(defvar gascity-run--current-rig)
 (declare-function gascity-runs-read-beads "gascity-runs")
 (declare-function gascity-runs-index "gascity-runs")
 (declare-function gascity-runs-ladder "gascity-runs")
@@ -2906,6 +2908,9 @@ code 1 (ga-n81xm)."
   (gascity-jump--scoped
    (lambda ()
      (let ((rig (or (gascity-rig-at-point)
+                    (and (bound-and-true-p gascity-run--current-rig)
+                         (not (string-empty-p gascity-run--current-rig))
+                         gascity-run--current-rig)
                     (let ((choice (completing-read
                                    "Beads for: "
                                    (cons "city" (progn

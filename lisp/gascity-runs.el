@@ -864,8 +864,12 @@ SESSIONS are the raw `session list' rows, SOCKET the tmux socket.
 Both the Runs card and the run inspector read these facts, so the two
 views join the same session and tell the same story as the cockpit's
 Needs-you rule (ga-o7vtw)."
-  (let* ((session (gascity-dashboard--session-for-assignee
-                   (alist-get 'assignee bead) sessions))
+  (let* ((session (or (gascity-dashboard--session-for-assignee
+                       (alist-get 'assignee bead) sessions)
+                      (gascity-dashboard--session-for-assignee
+                       (gascity-runs--meta bead 'gc.session_id) sessions)
+                      (gascity-dashboard--session-for-assignee
+                       (gascity-runs--meta bead 'gc.session_name) sessions)))
          (name (if session (alist-get 'agent_name session)
                  (or (car (gascity-dashboard--parse-assignee
                            (alist-get 'assignee bead)))
@@ -1525,31 +1529,51 @@ Never blocks: a cold rig memo is filled through the store first
       (funcall fn (gascity-beads--city-store))
     (gascity-beads-call-with-rig-store rig fn)))
 
-(defun gascity-runs-root-bead ()
-  "Show the root bead of the run at point in beads.el (`b')."
+(defun gascity-runs-root-bead (&optional run)
+  "Show the root bead of RUN (default: the run at point) in beads.el (`b')."
   (interactive)
-  (let ((run (or (gascity-runs--run-at-point) (user-error "No run at point"))))
+  (let ((run (or run (gascity-runs--run-at-point)
+                 (gascity-runs--run-on-line)
+                 (user-error "No run at point"))))
     (gascity-runs-call-with-store
      (cdr run) (lambda (store) (gascity-beads--show-in-store (car run) store)))))
 
-(defun gascity-runs-follow ()
-  "Follow the run at point: open its detail (`F').
+(defun gascity-runs-follow (&optional run)
+  "Follow RUN (default: the run at point) in the run detail (`F').
 The persistent twin of the launch's momentary `F' follow offer
 \(`gascity-sling--follow-offer'): once the echo is dismissed — or a
 launch answered while the user looked elsewhere — `F' here opens the
 same `gascity-run-show' the offer pointed at (ga-40tbg.4)."
   (interactive)
-  (let ((run (or (gascity-runs--run-at-point)
+  (let ((run (or run (gascity-runs--run-at-point)
+                 (gascity-runs--run-on-line)
                  (user-error "No run at point"))))
     (gascity-run-show (car run) nil (cdr run))))
+
+(defun gascity-runs--run-on-line ()
+  "Return (ID . RIG) for a run property on the current line, or nil.
+The card's leading indentation carries no text property, so point at
+`line-beginning-position' after `n'/`p' would otherwise miss the run."
+  (save-excursion
+    (let ((end (line-end-position)))
+      (goto-char (line-beginning-position))
+      (catch 'found
+        (while (< (point) end)
+          (let ((rig (get-text-property (point) 'gascity-run-rig))
+                (id (get-text-property (point) 'gascity-bead)))
+            (when (and rig id)
+              (throw 'found (cons id (and (not (string-empty-p rig)) rig)))))
+          (forward-char 1))))))
 
 (defun gascity-runs-activate ()
   "Open the run at point in the run detail (RET never folds, §5.4)."
   (interactive)
-  (cond ((get-text-property (point) 'gascity-runs-more) (gascity-runs-more))
-        ((gascity-runs--run-at-point) (gascity-runs-follow))
-        ((get-text-property (point) 'gascity-section) nil)
-        (t (user-error "Nothing to act on here"))))
+  (let ((run (or (gascity-runs--run-at-point)
+                 (gascity-runs--run-on-line))))
+    (cond ((get-text-property (point) 'gascity-runs-more) (gascity-runs-more))
+          (run (gascity-runs-follow run))
+          ((get-text-property (point) 'gascity-section) nil)
+          (t (user-error "Nothing to act on here")))))
 
 (defun gascity-runs-history ()
   "Show or hide the history of closed runs (`H')."
